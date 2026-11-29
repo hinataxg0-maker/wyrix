@@ -1,0 +1,16 @@
+name = "wyrixx"
+main = "./worker.mjs"
+compatibility_date = "2026-01-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+CLIENT_ID = "1575864372893458522"
+GUILD_ID = "1555633037247643780"
+OWNER_ID = "1282787310672285738"
+OWNER_ROLE_ID = "1576102974193664130"
+STAR_MOD_ROLE_ID = "1555634881952878642"
+STAFF_ROLE_ID = "1575990822426648678"
