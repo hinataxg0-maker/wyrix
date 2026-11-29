@@ -10,7 +10,7 @@ if(u.origin!==base || u.protocol!=='https:')return json({error:'Use configured d
 const c=Object.fromEntries((r.headers.get('Cookie')||'').split(';').map(x=>x.trim().split('=')));
 const redirect=(to,cookies=[])=>{const h=new Headers({Location:to,'Cache-Control':'no-store'});for(const v of cookies)h.append('Set-Cookie',v);return new Response(null,{status:302,headers:h})};
 if(p==='login'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=random();await e.DB.prepare('INSERT INTO states VALUES (?,?)').bind(await hash(s),Date.now()+600000).run();return redirect('https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:e.CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:cb,state:s}),[cookie('wx_state',s,600)])}
-if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=u.searchParams.get('state');if(!s||s!==c.wx_state||!u.searchParams.get('code'))return json({error:'Invalid state'},400);const a=await e.DB.prepare('DELETE FROM states WHERE id=? AND expires>? RETURNING id').bind(await hash(s),Date.now()).first();if(!a)return json({error:'Expired state'},400);const t=await discord('/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code:u.searchParams.get('code')||'',redirect_uri:cb})});if(!t.ok)return json({error:'OAuth failed'},400);const me=await discord('/users/@me',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!me.ok)return json({error:'Identity failed'},400);const v=await me.json(),sid=random();await e.DB.prepare('INSERT INTO sessions VALUES (?,?,?,?)').bind(await hash(sid),v.id,v.global_name||v.username,Date.now()+3600000).run();return redirect('/',[cookie('wx_session',sid,3600),cookie('wx_state','',0)])}
+if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=u.searchParams.get('state');if(!s||s!==c.wx_state||!u.searchParams.get('code'))return json({error:'Invalid state'},400);const a=await e.DB.prepare('DELETE FROM states WHERE id=? AND expires>? RETURNING id').bind(await hash(s),Date.now()).first();if(!a)return json({error:'Expired state'},400);const t=await discord('/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code:u.searchParams.get('code')||'',redirect_uri:cb})});if(!t.ok)return oauthExchangeError(t);const me=await discord('/users/@me',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!me.ok)return json({error:'Identity failed'},400);const v=await me.json(),sid=random();await e.DB.prepare('INSERT INTO sessions VALUES (?,?,?,?)').bind(await hash(sid),v.id,v.global_name||v.username,Date.now()+3600000).run();return redirect('/',[cookie('wx_session',sid,3600),cookie('wx_state','',0)])}
 if(p==='sync'&&r.method==='POST'){if(!e.SYNC_SECRET||r.headers.get('Authorization')!=='Bearer '+e.SYNC_SECRET)return json({error:'Unauthorized'},401);const raw=await r.text();if(raw.length>500000)return json({error:'Too large'},413);const data=JSON.parse(raw);await e.DB.prepare('INSERT INTO snapshot VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(JSON.stringify(data),Date.now()).run();return json({ok:true})}
 if(!c.wx_session)return json({error:'Sign in'},401);const sid=await hash(c.wx_session);const s=await e.DB.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').bind(sid,Date.now()).first();if(!s)return json({error:'Sign in'},401);
 if(p==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==base)return json({},403);await e.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run();return new Response(null,{status:204,headers:{'Set-Cookie':cookie('wx_session','',0)}})}
@@ -19,6 +19,17 @@ if(p==='me'&&r.method==='GET')return json({name:s.name,role});
 if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();if(!a)return json({updated:null,data:{}});const d=JSON.parse(a.data);const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:role==='Star Mod'?['overview','tickets','giveaways','audit']:['tickets'];return json({updated:a.updated,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
 return json({},404);
 }catch{return json({error:'Service unavailable'},503)}}
+
+async function oauthExchangeError(response) {
+  const payload = await response.json().catch(() => null);
+  if (payload?.error === 'invalid_client' || response.status === 401) {
+    return json({error: 'Discord rejected the OAuth client credentials', code: 'invalid_client'}, 503);
+  }
+  if (payload?.error === 'invalid_grant') {
+    return json({error: 'Discord rejected the authorization code. Start a new sign-in from WYRIX.', code: 'invalid_grant'}, 400);
+  }
+  return json({error: 'Discord could not complete the token exchange', code: 'oauth_exchange_failed'}, 502);
+}
 
 const legacyRoutes = new Map([
   ['/.netlify/functions/auth-start', '/api/login'],
