@@ -47,3 +47,5 @@ On login failure, the startup diagnostic reports whether the process token match
 ### Explicit file mode when injected variables stay stale
 
 If a saved Discloud application variable is still not applied after rebuild, use the existing private .env in the application file manager. Replace only DISCORD_TOKEN with a freshly reset bot token, and append WYRIX_TOKEN_SOURCE=file. Keep all other settings unchanged, save, and start the existing app. The startup log must say '.env (explicit file mode)'. No automatic fallback is attempted, even if Discord rejects the chosen credential. Once the hosting injection is repaired, remove WYRIX_TOKEN_SOURCE from .env and use the runtime variable again.
+
+Set WYRIX_DASHBOARD_SYNC=true to enable automatic dashboard snapshots in local license mode independently of license migration. Confirm the configured Worker accepts the shared service credential first. The periodic job logs only HTTP status, never credentials.
