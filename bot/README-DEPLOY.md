@@ -42,3 +42,8 @@ If the Worker rejects credentials or legacy license claims still need migration,
 Update DISCORD_TOKEN under the application's Variables (not a global/project variable), save, then use Rebuild. A plain Restart may retain the old injected environment. Never include a live token in an upload ZIP. In the Discord Developer Portal, the Bot > Reset Token action creates a replacement credential; the OAuth client secret is not a bot token.
 
 On login failure, the startup diagnostic reports whether the process token matches .env, whether formatting was normalized, whether the token identifies CLIENT_ID, and the Discord REST HTTP status. It never logs the token. HTTP 401 means the runtime credential was rejected; do not repeatedly restart or switch to an older token. Confirm the newly saved value has been applied before retrying. If Rebuild fails, inspect fresh logs and contact Discloud support if its deployment environment does not update.
+
+
+### Explicit file mode when injected variables stay stale
+
+If a saved Discloud application variable is still not applied after rebuild, use the existing private .env in the application file manager. Replace only DISCORD_TOKEN with a freshly reset bot token, and append WYRIX_TOKEN_SOURCE=file. Keep all other settings unchanged, save, and start the existing app. The startup log must say '.env (explicit file mode)'. No automatic fallback is attempted, even if Discord rejects the chosen credential. Once the hosting injection is repaired, remove WYRIX_TOKEN_SOURCE from .env and use the runtime variable again.
