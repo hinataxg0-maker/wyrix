@@ -1,3 +1,4 @@
+import { desktop, webLicenses, syncCredential } from './desktop.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
 const cookie=(n,v,t)=>`${n}=${v}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${t}`;
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
@@ -11,12 +12,13 @@ const c=Object.fromEntries((r.headers.get('Cookie')||'').split(';').map(x=>x.tri
 const redirect=(to,cookies=[])=>{const h=new Headers({Location:to,'Cache-Control':'no-store'});for(const v of cookies)h.append('Set-Cookie',v);return new Response(null,{status:302,headers:h})};
 if(p==='login'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=random();await e.DB.prepare('INSERT INTO states VALUES (?,?)').bind(await hash(s),Date.now()+600000).run();return redirect('https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:e.CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:cb,state:s}),[cookie('wx_state',s,600)])}
 if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=u.searchParams.get('state');if(!s||s!==c.wx_state||!u.searchParams.get('code'))return json({error:'Invalid state'},400);const a=await e.DB.prepare('DELETE FROM states WHERE id=? AND expires>? RETURNING id').bind(await hash(s),Date.now()).first();if(!a)return json({error:'Expired state'},400);const t=await discord('/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code:u.searchParams.get('code')||'',redirect_uri:cb})});if(!t.ok)return oauthExchangeError(t);const me=await discord('/users/@me',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!me.ok)return json({error:'Identity failed'},400);const v=await me.json(),sid=random();await e.DB.prepare('INSERT INTO sessions VALUES (?,?,?,?)').bind(await hash(sid),v.id,v.global_name||v.username,Date.now()+3600000).run();return redirect('/',[cookie('wx_session',sid,3600),cookie('wx_state','',0)])}
-if(p==='sync'&&r.method==='POST'){if(!e.SYNC_SECRET||r.headers.get('Authorization')!=='Bearer '+e.SYNC_SECRET)return json({error:'Unauthorized'},401);const raw=await r.text();if(raw.length>500000)return json({error:'Too large'},413);const data=JSON.parse(raw);await e.DB.prepare('INSERT INTO snapshot VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(JSON.stringify(data),Date.now()).run();return json({ok:true})}
+if(p==='sync'&&r.method==='POST'){const credential=await syncCredential(e);if(!credential||r.headers.get('Authorization')!=='Bearer '+credential)return json({error:'Unauthorized'},401);const raw=await r.text();if(raw.length>500000)return json({error:'Too large'},413);const data=JSON.parse(raw);await e.DB.prepare('INSERT INTO snapshot VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(JSON.stringify(data),Date.now()).run();return json({ok:true})}
 if(!c.wx_session)return json({error:'Sign in'},401);const sid=await hash(c.wx_session);const s=await e.DB.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').bind(sid,Date.now()).first();if(!s)return json({error:'Sign in'},401);
 if(p==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==base)return json({},403);await e.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run();return new Response(null,{status:204,headers:{'Set-Cookie':cookie('wx_session','',0)}})}
 const m=await discord(`/guilds/${e.GUILD_ID}/members/${s.uid}`,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN}});if(m.status===404)return json({},403);if(!m.ok)return json({},503);const roles=(await m.json()).roles||[];const role=s.uid===e.OWNER_ID&&roles.includes(e.OWNER_ROLE_ID)?'Owner':roles.includes(e.STAR_MOD_ROLE_ID)?'Star Mod':roles.includes(e.STAFF_ROLE_ID)?'Staff':null;if(!role)return json({},403);
+if((p==='licenses'||/^licenses\/[a-f0-9]{32}$/.test(p))&&role==='Owner')return webLicenses(r,e,s.uid);
 if(p==='me'&&r.method==='GET')return json({name:s.name,role,consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
-if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();if(!a)return json({updated:null,data:{}});const d=JSON.parse(a.data);const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:role==='Star Mod'?['overview','tickets','giveaways','audit']:['tickets'];return json({updated:a.updated,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
+if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();const d=a?JSON.parse(a.data):{};const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:role==='Star Mod'?['overview','tickets','giveaways','audit']:['tickets'];return json({updated:a?.updated??null,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
 return json({},404);
 }catch{return json({error:'Service unavailable'},503)}}
 
@@ -44,8 +46,14 @@ export default {
       url.pathname = legacyRoute;
       return Response.redirect(url, 307);
     }
+    const path = url.pathname;
+    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot']);
+    const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');
+    const desktopSession = /^Bearer [a-f0-9]{64}$/.test(request.headers.get('Authorization') || '') && (path === '/api/me' || path === '/api/logout' || path.startsWith('/api/admin/'));
+    if (desktopRoutes.has(path) || desktopCallback || desktopSession) return desktop(request, env);
     if (url.pathname.startsWith('/api/')) return handleApi(request, env);
     return env.ASSETS.fetch(request);
   },
 };
+
 

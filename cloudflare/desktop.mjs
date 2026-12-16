@@ -1,0 +1,190 @@
+const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
+const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+const query = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
+const keyPattern = /^WYRIX-[a-f0-9]{48}$/;
+const hex32 = /^[a-f0-9]{32}$/;
+const hex64 = /^[a-f0-9]{64}$/;
+const idPattern = /^\d{16,22}$/;
+const cookie = (value, age) => '__Host-wx-desktop=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
+export async function syncCredential(e) {
+  if (hex64.test(e.SYNC_SECRET || '')) return e.SYNC_SECRET;
+  return e.DISCORD_TOKEN ? hash('wyrix-sync-v1:' + e.DISCORD_TOKEN) : '';
+}
+const redirect = (url, cookies = []) => {
+  const headers = new Headers({ Location: url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  cookies.forEach(c => headers.append('Set-Cookie', c));
+  return new Response(null, { status: 302, headers });
+};
+const page = message => new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>WYRIX</title><p>' + message + '</p></html>', {
+  headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Set-Cookie': cookie('', 0) }
+});
+async function body(r) {
+  if (!r.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) throw Error('body');
+  const raw = await r.text();
+  if (raw.length > 4096) throw Error('body');
+  return JSON.parse(raw);
+}
+async function audit(e, actor, action, target = '') {
+  await query(e, 'INSERT INTO wx_desktop_audit(actor,action,target,created) VALUES(?,?,?,?)', actor, action, target, Date.now()).run();
+}
+async function active(e, user) {
+  return query(e, 'SELECT id,expires FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?) ORDER BY expires IS NULL DESC,expires DESC LIMIT 1', user, Date.now()).first();
+}
+async function redeem(e, user, key) {
+  if (!keyPattern.test(key)) return false;
+  const digest = await hash(key), now = Date.now();
+  const row = await query(e, 'UPDATE wx_desktop_licenses SET claimed_by=?,expires=CASE WHEN days=0 THEN NULL ELSE ?+days*86400000 END WHERE key_hash=? AND claimed_by IS NULL AND revoked IS NULL RETURNING id', user, now, digest).first();
+  if (row) { await audit(e, user, 'license.redeem', row.id); return true; }
+  return !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', digest, user, now).first();
+}
+async function limited(r, e) {
+  const minute = Math.floor(Date.now() / 60000);
+  const id = await hash((e.SYNC_SECRET || e.CLIENT_SECRET) + '|' + (r.headers.get('CF-Connecting-IP') || 'local'));
+  const row = await query(e, 'INSERT INTO wx_desktop_limits(id,minute,hits) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN wx_desktop_limits.minute=excluded.minute THEN wx_desktop_limits.hits+1 ELSE 1 END RETURNING hits', id, minute).first();
+  return row.hits > 90;
+}
+async function bot(r, e, trustedActor = null) {
+  if (!trustedActor) {
+    const token = (r.headers.get('Authorization') || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+    const expected = await syncCredential(e);
+    if (!token || !expected || await hash(token) !== await hash(expected)) return json({ error: 'unauthorized' }, 401);
+  }
+  const d = await body(r), actor = trustedActor || String(d.actorId || '');
+  if (!idPattern.test(actor)) return json({ error: 'invalid-input' }, 400);
+  if (d.action === 'status') {
+    const lic = await active(e, actor);
+    return json({ license: lic ? { id: lic.id, expires_at: lic.expires === null ? null : Math.floor(lic.expires / 1000) } : null });
+  }
+  if (d.action === 'check') {
+    const valid = keyPattern.test(d.key || '') && !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(d.key), Date.now()).first();
+    return valid ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
+  }
+  if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
+  if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+  if (d.action === 'list') return json({ keys: (await query(e, 'SELECT id,label,days AS duration_days,created AS created_at,claimed_by,expires AS expires_at,revoked AS revoked_at FROM wx_desktop_licenses ORDER BY created DESC LIMIT 100').all()).results });
+  if (d.action === 'create') {
+    const label = String(d.label || '').trim().slice(0, 80), days = Number(d.days);
+    if (!label || !Number.isInteger(days) || days < 0 || days > 3650) return json({ error: 'invalid-input' }, 400);
+    const id = random(16), key = 'WYRIX-' + random(24);
+    await query(e, 'INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)', id, await hash(key), label, days, Date.now()).run();
+    await audit(e, actor, 'license.create', id);
+    return json({ id, key }, 201);
+  }
+  if (d.action === 'revoke' && hex32.test(d.id || '')) {
+    const row = await query(e, 'UPDATE wx_desktop_licenses SET revoked=COALESCE(revoked,?) WHERE id=? RETURNING id', Date.now(), d.id).first();
+    if (!row) return json({ error: 'not-found' }, 404);
+    await audit(e, actor, 'license.revoke', row.id);
+    return json({ ok: true });
+  }
+  if (d.action === 'revoke-key' && keyPattern.test(d.key || '')) {
+    const row = await query(e, 'UPDATE wx_desktop_licenses SET revoked=COALESCE(revoked,?) WHERE key_hash=? RETURNING id', Date.now(), await hash(d.key)).first();
+    if (!row) return json({ error: 'not-found' }, 404);
+    await audit(e, actor, 'license.revoke', row.id);
+    return json({ ok: true });
+  }
+  return json({ error: 'invalid-input' }, 400);
+}
+export async function desktop(r, e) {
+  try {
+    const u = new URL(r.url), p = u.pathname, origin = u.origin;
+    if (u.protocol !== 'https:' || (e.BASE_URL && new URL(e.BASE_URL).origin !== origin)) return json({ error: 'origin' }, 403);
+    if (r.headers.get('Origin') && r.headers.get('Origin') !== origin) return json({ error: 'origin' }, 403);
+    if (p === '/api/bot' && r.method === 'POST') return await bot(r, e);
+    if (!e.CLIENT_ID || !e.CLIENT_SECRET) return json({ error: 'configuration' }, 503);
+    if ((p === '/api/flow' || p === '/api/license/check') && r.method === 'POST' && await limited(r, e)) return json({ error: 'rate-limit' }, 429);
+    if (p === '/api/license/check' && r.method === 'POST') {
+      const key = String((await body(r)).key || '').trim();
+      if (!keyPattern.test(key)) return json({ error: 'invalid-key' }, 400);
+      const row = await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(key), Date.now()).first();
+      return row ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
+    }
+    if (p === '/api/flow' && r.method === 'POST') {
+      const port = Number((await body(r)).port);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) return json({ error: 'port' }, 400);
+      const id = random(16), secret = random();
+      await query(e, 'DELETE FROM wx_desktop_flows WHERE expires<=?', Date.now()).run();
+      await query(e, 'DELETE FROM wx_desktop_sessions WHERE expires<=?', Date.now()).run();
+      await query(e, 'INSERT INTO wx_desktop_flows(id,secret_hash,port,expires) VALUES(?,?,?,?)', id, await hash(secret), port, Date.now()+600000).run();
+      return json({ id, secret });
+    }
+    if (p === '/oauth/start' && r.method === 'GET') {
+      const id = u.searchParams.get('flow') || '', state = 'd_' + random();
+      if (!hex32.test(id)) return page('Solicitação inválida.');
+      const flow = await query(e, 'UPDATE wx_desktop_flows SET state_hash=? WHERE id=? AND state_hash IS NULL AND expires>? RETURNING id', await hash(state), id, Date.now()).first();
+      if (!flow) return page('Solicitação expirada. Reinicie no aplicativo.');
+      const target = new URL('https://discord.com/oauth2/authorize');
+      target.search = new URLSearchParams({ client_id: e.CLIENT_ID, redirect_uri: origin+'/api/callback', response_type: 'code', scope: 'identify', state }).toString();
+      return redirect(target.href, [cookie(state, 600)]);
+    }
+    if (p === '/api/callback' && r.method === 'GET') {
+      const state = u.searchParams.get('state') || '', code = u.searchParams.get('code') || '';
+      const cookies = Object.fromEntries((r.headers.get('Cookie') || '').split(';').map(x => x.trim().split('=')));
+      if (!/^d_[a-f0-9]{64}$/.test(state) || cookies['__Host-wx-desktop'] !== state || !code) return page('Login inválido. Reinicie no aplicativo.');
+      const flow = await query(e, 'UPDATE wx_desktop_flows SET state_hash=NULL WHERE state_hash=? AND expires>? RETURNING id,port', await hash(state), Date.now()).first();
+      if (!flow) return page('Login expirado. Reinicie no aplicativo.');
+      const token = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', body: new URLSearchParams({ client_id: e.CLIENT_ID, client_secret: e.CLIENT_SECRET, grant_type: 'authorization_code', code, redirect_uri: origin+'/api/callback' }), signal: AbortSignal.timeout(10000) });
+      if (!token.ok) return page('Discord recusou o login. Reinicie no aplicativo.');
+      const access = (await token.json()).access_token;
+      const me = await fetch('https://discord.com/api/v10/users/@me', { headers: { Authorization: 'Bearer '+access }, signal: AbortSignal.timeout(10000) });
+      if (!me.ok) return page('Não foi possível consultar sua conta.');
+      const user = await me.json(), receipt = random();
+      if (!idPattern.test(user.id || '')) return page('Conta inválida.');
+      await query(e, 'UPDATE wx_desktop_flows SET receipt_hash=?,user_id=?,username=? WHERE id=?', await hash(receipt), user.id, String(user.global_name || user.username).slice(0,100), flow.id).run();
+      return redirect('http://127.0.0.1:'+flow.port+'/callback?receipt='+receipt, [cookie('', 0)]);
+    }
+    if (p === '/api/flow/poll' && r.method === 'POST') {
+      const d = await body(r);
+      if (!hex32.test(d.id || '') || !hex64.test(d.secret || '') || !hex64.test(d.receipt || '')) return json({ error: 'flow' }, 400);
+      const flow = await query(e, 'DELETE FROM wx_desktop_flows WHERE id=? AND secret_hash=? AND receipt_hash=? AND expires>? RETURNING user_id,username', d.id, await hash(d.secret), await hash(d.receipt), Date.now()).first();
+      if (!flow?.user_id) return json({ error: 'expired' }, 410);
+      const session = random();
+      await query(e, 'INSERT INTO wx_desktop_sessions(token_hash,user_id,username,expires) VALUES(?,?,?,?)', await hash(session), flow.user_id, flow.username, Date.now()+604800000).run();
+      return json({ session });
+    }
+    const token = (r.headers.get('Authorization') || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+    const session = token && await query(e, 'SELECT user_id,username FROM wx_desktop_sessions WHERE token_hash=? AND expires>?', await hash(token), Date.now()).first();
+    if (!session) return json({ error: 'unauthorized' }, 401);
+    if (p === '/api/me' && r.method === 'GET') {
+      const lic = await active(e, session.user_id);
+      return json({ id: session.user_id, username: session.username, owner: session.user_id === e.OWNER_ID, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
+    }
+    if (p === '/api/logout' && r.method === 'POST') {
+      await query(e, 'DELETE FROM wx_desktop_sessions WHERE token_hash=?', await hash(token)).run();
+      return json({ ok: true });
+    }
+    if (p === '/api/license/redeem' && r.method === 'POST') return await redeem(e, session.user_id, String((await body(r)).key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
+    if (p.startsWith('/api/admin/')) {
+      if (session.user_id !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+      // The internal call uses the authenticated session identity, never a client-supplied actor.
+      let input;
+      if (p === '/api/admin/keys' && r.method === 'GET') input = { action: 'list' };
+      else if (p === '/api/admin/keys' && r.method === 'POST') input = { ...await body(r), action: 'create' };
+      else {
+        const m = p.match(/^\/api\/admin\/keys\/([a-f0-9]{32})$/);
+        if (m && r.method === 'DELETE') input = { action: 'revoke', id: m[1] };
+      }
+      if (!input) return json({ error: 'not-found' }, 404);
+      return await bot(new Request(origin + '/api/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), e, session.user_id);
+    }
+    return json({ error: 'not-found' }, 404);
+  } catch { return json({ error: 'service-unavailable' }, 503); }
+}
+
+// Called only after the dashboard has validated the web session and owner role.
+export async function webLicenses(r, e, actor) {
+  try {
+    const u = new URL(r.url);
+    if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+    if (r.method !== 'GET' && r.headers.get('Origin') !== u.origin) return json({ error: 'origin' }, 403);
+    let input;
+    if (u.pathname === '/api/licenses' && r.method === 'GET') input = { action: 'list' };
+    else if (u.pathname === '/api/licenses' && r.method === 'POST') input = { ...await body(r), action: 'create' };
+    else {
+      const m = u.pathname.match(/^\/api\/licenses\/([a-f0-9]{32})$/);
+      if (m && r.method === 'DELETE') input = { action: 'revoke', id: m[1] };
+    }
+    if (!input) return json({ error: 'not-found' }, 404);
+    return await bot(new Request(u.origin + '/api/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), e, actor);
+  } catch { return json({ error: 'service-unavailable' }, 503); }
+}

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { desktop, webLicenses } from './desktop.mjs';
+const db = new DatabaseSync(':memory:');
+db.exec(readFileSync(new URL('./migrations/0002_desktop_licenses.sql', import.meta.url), 'utf8'));
+const DB = { prepare(sql) { return { bind(...args) {
+  const stmt = db.prepare(sql);
+  return { first: async () => stmt.get(...args), all: async () => ({ results: stmt.all(...args) }), run: async () => stmt.run(...args) };
+} }; } };
+const env = { DB, CLIENT_ID:'123', CLIENT_SECRET:'test', OWNER_ID:'123456789012345678', SYNC_SECRET:'a'.repeat(64), BASE_URL:'https://example.test' };
+const origin = env.BASE_URL;
+const request = (path, method='GET', data, headers={}) => new Request(origin+path, {
+  method, headers: { ...(data ? {'Content-Type':'application/json'} : {}), ...headers },
+  ...(data ? {body:JSON.stringify(data)} : {})
+});
+const call = async (...args) => desktop(request(...args), env);
+const auth = {Authorization:'Bearer '+env.SYNC_SECRET};
+const create = await call('/api/bot','POST',{action:'create',actorId:env.OWNER_ID,label:'Test',days:1},auth);
+assert.equal(create.status,201);
+const {key,id} = await create.json();
+assert.equal((await call('/api/bot','POST',{action:'create',actorId:'223456789012345678',label:'No',days:0},auth)).status,403);
+assert.equal((await call('/api/license/check','POST',{key})).status,200);
+const flow = await (await call('/api/flow','POST',{port:12345})).json();
+const start = await call('/oauth/start?flow='+flow.id);
+const state = new URL(start.headers.get('Location')).searchParams.get('state');
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async url => String(url).includes('/oauth2/token')
+  ? Response.json({access_token:'test'}) : Response.json({id:env.OWNER_ID,username:'test'});
+try {
+  const callback = await call('/api/callback?code=test&state='+state,'GET',null,{Cookie:'__Host-wx-desktop='+state});
+  const receipt = new URL(callback.headers.get('Location')).searchParams.get('receipt');
+  const poll = await call('/api/flow/poll','POST',{...flow,receipt});
+  const {session} = await poll.json();
+  assert.ok(session);
+  assert.equal((await call('/api/flow/poll','POST',{...flow,receipt})).status,410);
+  const sessionAuth = {Authorization:'Bearer '+session};
+  assert.equal((await call('/api/license/redeem','POST',{key},sessionAuth)).status,200);
+  const me = await (await call('/api/me','GET',null,sessionAuth)).json();
+  assert.equal(me.license.id,id);
+  assert.equal((await webLicenses(request('/api/licenses','POST',{label:'X',days:0}),env,env.OWNER_ID)).status,403);
+  assert.equal((await webLicenses(request('/api/licenses/'+id,'DELETE',null,{Origin:origin}),env,env.OWNER_ID)).status,200);
+  assert.equal((await (await call('/api/me','GET',null,sessionAuth)).json()).license,null);
+  assert.equal((await call('/api/logout','POST',null,sessionAuth)).status,200);
+  assert.equal((await call('/api/me','GET',null,sessionAuth)).status,401);
+} finally { globalThis.fetch=originalFetch; db.close(); }
+console.log('Desktop license and OAuth integration tests passed.');
