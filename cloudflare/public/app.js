@@ -37,7 +37,7 @@ async function licenses(root, n) {
   const label = el('input'); label.placeholder = 'License name'; label.required = true; label.maxLength = 80;
   const days = el('input'); days.type = 'number'; days.min = '0'; days.max = '3650'; days.value = '0'; days.required = true; days.title = 'Days, 0 for permanent';
   const submit = el('button', 'Create key'); submit.type = 'submit';
-  const notice = el('p', '', 'notice'); notice.hidden = true; notice.setAttribute('role','status');
+  const notice = el('div', '', 'notice'); notice.hidden = true; notice.setAttribute('role','status');
   const list = el('section');
   form.append(label, days, submit); root.append(form, el('p', 'Duration in days. Use 0 for permanent.', 'muted'), notice, list);
   async function refresh() {
@@ -60,7 +60,10 @@ async function licenses(root, n) {
     e.preventDefault(); submit.disabled = true;
     try {
       const result = await api('/api/licenses', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({label:label.value,days:Number(days.value)}) });
-      notice.hidden = false; notice.textContent = 'Save this key now. It is shown once. ' + result.key;
+      notice.hidden = false;
+      const code=el('code',result.key,'license-key-code');
+      const copy=button('Copy key',async()=>{try{await navigator.clipboard.writeText(result.key);copy.textContent='Copied';}catch{copy.textContent='Select and copy the key';}});
+      notice.replaceChildren(el('p','License created. Save this key now; it is shown once.','muted'),code,copy);
       label.value = ''; await refresh();
     } catch (err) { notice.hidden = false; notice.textContent = err.message; }
     finally { submit.disabled = false; }

@@ -3,7 +3,18 @@ const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)),
 const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 const query = (env, sql, ...args) => env.DB.prepare(sql).bind(...args);
-const keyPattern = /^WYRIX-[a-f0-9]{48}$/;
+const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const legacyPattern=/^WYRIX-[a-f0-9]{48}$/i;
+const keyPattern=/^WYRIX(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){5}$/;
+export function normalizeKey(value){
+  const key=String(value||'').trim();
+  if(legacyPattern.test(key))return 'WYRIX-'+key.slice(6).toLowerCase();
+  const upper=key.toUpperCase();return keyPattern.test(upper)?upper:'';
+}
+export function generateKey(){
+  const chars=Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>alphabet[b&31]).join('');
+  return 'WYRIX-'+chars.match(/.{4}/g).join('-');
+}
 const hex32 = /^[a-f0-9]{32}$/;
 const hex64 = /^[a-f0-9]{64}$/;
 const idPattern = /^\d{16,22}$/;
@@ -33,7 +44,7 @@ async function active(e, user) {
   return query(e, 'SELECT id,expires FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?) ORDER BY expires IS NULL DESC,expires DESC LIMIT 1', user, Date.now()).first();
 }
 async function redeem(e, user, key) {
-  if (!keyPattern.test(key)) return false;
+  key=normalizeKey(key); if (!key) return false;
   const digest = await hash(key), now = Date.now();
   const row = await query(e, 'UPDATE wx_desktop_licenses SET claimed_by=?,expires=CASE WHEN days=0 THEN NULL ELSE ?+days*86400000 END WHERE key_hash=? AND claimed_by IS NULL AND revoked IS NULL RETURNING id', user, now, digest).first();
   if (row) { await audit(e, user, 'license.redeem', row.id); return true; }
@@ -58,7 +69,8 @@ async function bot(r, e, trustedActor = null) {
     return json({ license: lic ? { id: lic.id, expires_at: lic.expires === null ? null : Math.floor(lic.expires / 1000) } : null });
   }
   if (d.action === 'check') {
-    const valid = keyPattern.test(d.key || '') && !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(d.key), Date.now()).first();
+    const normalized=normalizeKey(d.key);
+    const valid = normalized && !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(normalized), Date.now()).first();
     return valid ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
   }
   if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
@@ -67,7 +79,7 @@ async function bot(r, e, trustedActor = null) {
   if (d.action === 'create') {
     const label = String(d.label || '').trim().slice(0, 80), days = Number(d.days);
     if (!label || !Number.isInteger(days) || days < 0 || days > 3650) return json({ error: 'invalid-input' }, 400);
-    const id = random(16), key = 'WYRIX-' + random(24);
+    const id = random(16), key = generateKey();
     await query(e, 'INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)', id, await hash(key), label, days, Date.now()).run();
     await audit(e, actor, 'license.create', id);
     return json({ id, key }, 201);
@@ -78,8 +90,8 @@ async function bot(r, e, trustedActor = null) {
     await audit(e, actor, 'license.revoke', row.id);
     return json({ ok: true });
   }
-  if (d.action === 'revoke-key' && keyPattern.test(d.key || '')) {
-    const row = await query(e, 'UPDATE wx_desktop_licenses SET revoked=COALESCE(revoked,?) WHERE key_hash=? RETURNING id', Date.now(), await hash(d.key)).first();
+  if (d.action === 'revoke-key' && normalizeKey(d.key)) {
+    const row = await query(e, 'UPDATE wx_desktop_licenses SET revoked=COALESCE(revoked,?) WHERE key_hash=? RETURNING id', Date.now(), await hash(normalizeKey(d.key))).first();
     if (!row) return json({ error: 'not-found' }, 404);
     await audit(e, actor, 'license.revoke', row.id);
     return json({ ok: true });
@@ -95,8 +107,8 @@ export async function desktop(r, e) {
     if (!e.CLIENT_ID || !e.CLIENT_SECRET) return json({ error: 'configuration' }, 503);
     if ((p === '/api/flow' || p === '/api/license/check') && r.method === 'POST' && await limited(r, e)) return json({ error: 'rate-limit' }, 429);
     if (p === '/api/license/check' && r.method === 'POST') {
-      const key = String((await body(r)).key || '').trim();
-      if (!keyPattern.test(key)) return json({ error: 'invalid-key' }, 400);
+      const key = normalizeKey((await body(r)).key);
+      if (!key) return json({ error: 'invalid-key' }, 400);
       const row = await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(key), Date.now()).first();
       return row ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
     }

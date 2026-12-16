@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { desktop, webLicenses } from './desktop.mjs';
+import { desktop, webLicenses, normalizeKey, generateKey } from './desktop.mjs';
 const db = new DatabaseSync(':memory:');
 db.exec(readFileSync(new URL('./migrations/0002_desktop_licenses.sql', import.meta.url), 'utf8'));
 const DB = { prepare(sql) { return { bind(...args) {
@@ -19,6 +19,15 @@ const auth = {Authorization:'Bearer '+env.SYNC_SECRET};
 const create = await call('/api/bot','POST',{action:'create',actorId:env.OWNER_ID,label:'Test',days:1},auth);
 assert.equal(create.status,201);
 const {key,id} = await create.json();
+assert.match(key,/^WYRIX(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){5}$/);
+assert.equal(normalizeKey(key.toLowerCase()),key);
+assert.equal(new Set(Array.from({length:500},generateKey)).size,500);
+const legacy='WYRIX-'+'b'.repeat(48);
+const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(legacy))),x=>x.toString(16).padStart(2,'0')).join('');
+db.prepare('INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)').run('f'.repeat(32),digest,'Legacy',0,Date.now());
+assert.equal((await call('/api/license/check','POST',{key:legacy})).status,200);
+assert.equal((await call('/api/license/check','POST',{key:key.toLowerCase()})).status,200);
+assert.equal((await call('/api/license/check','POST',{key:'WYRIX-AAAA'})).status,400);
 assert.equal((await call('/api/bot','POST',{action:'create',actorId:'223456789012345678',label:'No',days:0},auth)).status,403);
 assert.equal((await call('/api/license/check','POST',{key})).status,200);
 const flow = await (await call('/api/flow','POST',{port:12345})).json();
