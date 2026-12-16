@@ -1,0 +1,34 @@
+# WYRIX Discord bot — integration update
+
+This directory is the recovered existing WYRIX bot from the 2026-12-16 integration bundle, updated in place. It is not a replacement Discord application.
+
+## Safe release sequence
+
+1. In Discloud, back up the existing application, its private environment and `wyrix.db` (including any SQLite WAL; make a consistent SQLite backup while stopped). Keep the same Discord application and server. Do not upload a new empty database.
+2. In Cloudflare, confirm the active Worker routes, `BASE_URL` and D1 binding. Preserve the existing database. Apply existing migrations if not yet applied. No D1 schema migration is introduced by this release.
+3. Set a random 64-character lowercase hex `SYNC_SECRET` privately in the Worker and bot. Use the same value. The legacy token-derived fallback is still supported but a separate secret is preferred. Rotate any previously exposed Discord token in the Developer Portal, then update it on both hosts. Never paste it into chat or the repository.
+4. In Discloud use the private variables in `.env.example`; actual values stay on the host. Set `WYRIX_SITE=https://infinitysearch.org` **only if** that domain routes to this Worker; otherwise use the verified Worker origin. Remove conflicting `WYRIX_LICENSE_URL` and `WYRIX_BOT_SERVICE_SECRET` values. The license and snapshot endpoints must share the same HTTPS origin.
+5. Run Node 24, `npm ci`, `npm test`, and start with `npm start`. Package the contents of this directory, not the parent repository. Do not include node_modules, .env, SQLite files or logs. Preserve/restore the existing persistent database at `WYRIX_DB_PATH` (defaults to `wyrix.db`); on startup the bot adds the optional giveaway winner column and warning table without remapping existing rows.
+6. Initially register commands in the configured guild (`COMMAND_SCOPE=guild`) and test using a sandbox channel and test accounts. Use `COMMAND_SCOPE=global` only if desired; handlers still restrict use to GUILD_ID. Existing unrelated slash commands are not bulk-deleted. If old global commands remain, review them manually instead of deleting unknown commands.
+7. Check the bot logs and dashboard Last bot sync within 60 seconds. Test a ticket, warning, giveaway, license creation/redeem/revoke and a Roblox update. Do not use real moderation targets for smoke tests.
+
+## Permissions
+
+- Owner: exact OWNER_ID and OWNER_ROLE_ID, for licenses, scripts, HWID queue and alt manager.
+- Star Mod and Staff: must have a configured role and the corresponding Discord permission for moderation and publishing panels. The bot's role must also outrank the target.
+- Member: license redemption/status, tickets, giveaways, verification and AI (if configured).
+- `/alt` is disabled by default for non-admin users at Discord's command visibility layer. Keep an explicit owner-only override in Server Settings → Integrations if the owner is not a guild administrator.
+- Configure VERIFIED_ROLE_ID and WYRIX_LICENSE_ROLE_ID as dedicated roles with no server-wide privileges. Channel-level permissions can be assigned separately. A revoked license blocks new role claims; already assigned Discord roles must be removed as part of the revocation procedure if used for channel gating.
+- Grant only required bot permissions and enable the Guild Members intent in the Discord Developer Portal for welcome notifications.
+
+## Commands
+
+`/ban`, `/kick`, `/timeout`, `/warn`, `/warnings`, `/clear`, `/ticket-panel`, `/verify-panel`, `/giveaway`, `/giveaway-end`, `/license`, `/license-panel`, `/wyrix-key create|list|revoke`, `/wyrix-license redeem|status`, `/key-create`, `/key-check`, `/key-revoke`, `/owner`, `/script-add`, `/script-remove`, `/script-list`, `/hwid-requests`, `/hwid-close`, `/alt`, `/ai`.
+
+Use `/license-panel` to publish a public customer panel; `/license` opens a private copy. Key results are ephemeral. The HWID button creates a request, not an automatic HWID reset.
+
+The old optional local Express dashboard source is retained for reference but no longer started by the bot: it had its own disconnected license table. Cloudflare is the shared dashboard and license authority. Existing local license rows are not automatically converted; coordinate migration separately if needed. Roblox updates are universe-level, polled every 10 seconds, with backoff after rate limits. They do not identify which individual place changed within a universe.
+
+## Tests
+
+`npm test` uses local in-memory SQLite and mock Discord/Roblox/Worker responses; no credentials or Discord server mutations are needed. Live Discloud, OAuth, Cloudflare D1, and actual roles still require smoke tests on the real hosts.

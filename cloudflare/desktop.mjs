@@ -8,7 +8,7 @@ const hex64 = /^[a-f0-9]{64}$/;
 const idPattern = /^\d{16,22}$/;
 const cookie = (value, age) => '__Host-wx-desktop=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 export async function syncCredential(e) {
-  if (hex64.test(e.SYNC_SECRET || '')) return e.SYNC_SECRET;
+  if (e.SYNC_SECRET) return hex64.test(e.SYNC_SECRET) ? e.SYNC_SECRET : '';
   return e.DISCORD_TOKEN ? hash('wyrix-sync-v1:' + e.DISCORD_TOKEN) : '';
 }
 const redirect = (url, cookies = []) => {
@@ -64,7 +64,7 @@ async function bot(r, e, trustedActor = null) {
   if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
   if (d.action === 'list') return json({ keys: (await query(e, 'SELECT id,label,days AS duration_days,created AS created_at,claimed_by,expires AS expires_at,revoked AS revoked_at FROM wx_desktop_licenses ORDER BY created DESC LIMIT 100').all()).results });
   if (d.action === 'create') {
-    const label = String(d.label || '').trim().slice(0, 80), days = Number(d.days);
+    const label = String(d.label || '').trim().slice(0, 80), days = d.days;
     if (!label || !Number.isInteger(days) || days < 0 || days > 3650) return json({ error: 'invalid-input' }, 400);
     const id = random(16), key = 'WYRIX-' + random(24);
     await query(e, 'INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)', id, await hash(key), label, days, Date.now()).run();
@@ -188,3 +188,4 @@ export async function webLicenses(r, e, actor) {
     return await bot(new Request(u.origin + '/api/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), e, actor);
   } catch { return json({ error: 'service-unavailable' }, 503); }
 }
+
