@@ -31,7 +31,8 @@ console.log('[WYRIX auth] Selected source:',selectedAuth.source);
 for(const k of ['DISCORD_TOKEN','CLIENT_ID','GUILD_ID','OWNER_ID']) if(!e[k]) throw Error(`Missing ${k}`);
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const mode=licenseMode(e);
-if(mode==='cloud'||e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET)config(e);
+const dashboardSyncEnabled=mode==='cloud'||e.WYRIX_DASHBOARD_SYNC==='true'||Boolean(e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET);
+if(dashboardSyncEnabled)config(e);
 const ticketGate=createTicketGate();
 const embed=(title,description)=>new EmbedBuilder().setColor(0xbfc2cc).setTitle(title).setDescription(description);
 const row=(id,label)=>new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary));
@@ -118,8 +119,8 @@ client.on(Events.ChannelDelete,c=>{if(c.guildId===e.GUILD_ID)db.prepare('DELETE 
 client.once(Events.ClientReady,async()=>{
  console.log('WYRIX bot online');
  startGameUpdates(client);
- if(mode==='cloud'||e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET)syncModule.startDashboardSync(client,db,e);
- else console.log('WYRIX license mode: local; dashboard sync awaiting service credentials');
+ if(dashboardSyncEnabled)syncModule.startDashboardSync(client,db,e);
+ else console.log('WYRIX license mode: local; dashboard sync disabled');
  try{
   // Registry only modifies WYRIX commands; unrelated existing commands are preserved.
   const scope=e.COMMAND_SCOPE==='global'?undefined:e.GUILD_ID;
