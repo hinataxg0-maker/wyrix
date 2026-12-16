@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import {readFileSync} from 'node:fs';
+import {parse} from 'dotenv';
 import cloud from './wyrix-cloud.cjs';
 import {call as licenseCall,licenseMode} from './license-store.js';
 import {Events,Client,GatewayIntentBits,PermissionFlagsBits as P,SlashCommandBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelType,EmbedBuilder} from 'discord.js';
@@ -12,7 +14,20 @@ import {db} from './db.js';
 import {licensePanel,isLicenseComponent,handleLicenseComponent} from './license-panel.js';
 import {startGameUpdates} from './game-updates.js';
 import {openAlt,isAltComponent,handleAltComponent} from './alt.js';
+// File mode is explicit; never fall back to stale tokens after a rejected login.
+export function selectDiscordToken(env, fileEnv) {
+ const mode=fileEnv.WYRIX_TOKEN_SOURCE||env.WYRIX_TOKEN_SOURCE||'runtime';
+ if(!['runtime','file'].includes(mode))throw Error('Invalid WYRIX_TOKEN_SOURCE');
+ const raw=mode==='file'?fileEnv.DISCORD_TOKEN:env.DISCORD_TOKEN;
+ if(typeof raw!=='string'||!raw.trim())throw Error('Missing DISCORD_TOKEN for selected source');
+ return {token:raw,source:mode==='file'?'.env (explicit file mode)':'runtime environment'};
+}
 const e=process.env;
+let localEnv={};
+try {localEnv=parse(readFileSync('.env'));} catch(error) {if(error.code!=='ENOENT')throw error;}
+const selectedAuth=selectDiscordToken(e,localEnv);
+e.DISCORD_TOKEN=selectedAuth.token;
+console.log('[WYRIX auth] Selected source:',selectedAuth.source);
 for(const k of ['DISCORD_TOKEN','CLIENT_ID','GUILD_ID','OWNER_ID']) if(!e[k]) throw Error(`Missing ${k}`);
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
 const mode=licenseMode(e);
@@ -127,9 +142,7 @@ const loginToken=e.DISCORD_TOKEN.trim().replace(/^Bot\s+/i,'').trim().replace(/^
 try {
  await client.login(loginToken);
 } catch (error) {
- let fileToken;
- try { const [{readFileSync},{parse}]=await Promise.all([import('node:fs'),import('dotenv')]); fileToken=parse(readFileSync('.env')).DISCORD_TOKEN; } catch {}
- console.error('[WYRIX auth] Source:', fileToken===e.DISCORD_TOKEN?'matches .env':fileToken?'runtime variable differs from .env':'runtime only');
+ console.error('[WYRIX auth] Source:',selectedAuth.source);
  console.error('[WYRIX auth] Input normalized:', loginToken!==e.DISCORD_TOKEN);
  console.error('[WYRIX auth] Application ID matches:',Buffer.from(loginToken.split('.')[0]||'','base64url').toString()===e.CLIENT_ID);
  try {
