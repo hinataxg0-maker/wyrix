@@ -35,3 +35,10 @@ The old optional local Express dashboard source is retained for reference but no
 
 ## Transitional local mode
 If the Worker rejects credentials or legacy license claims still need migration, explicitly set WYRIX_LICENSE_MODE=local. This uses the existing SQLite licenses and license_claims tables without copying data or issuing new keys in D1. The old slash commands and customer panel continue to use that same store. Cloud-only commands and automatic synchronization are not started unless credentials are configured. Never switch the mode until the D1 migration has been verified; there is no automatic fallback to avoid divergent license records.
+
+
+## Token rotation on Discloud
+
+Update DISCORD_TOKEN under the application's Variables (not a global/project variable), save, then use Rebuild. A plain Restart may retain the old injected environment. Never include a live token in an upload ZIP. In the Discord Developer Portal, the Bot > Reset Token action creates a replacement credential; the OAuth client secret is not a bot token.
+
+On login failure, the startup diagnostic reports whether the process token matches .env, whether formatting was normalized, whether the token identifies CLIENT_ID, and the Discord REST HTTP status. It never logs the token. HTTP 401 means the runtime credential was rejected; do not repeatedly restart or switch to an older token. Confirm the newly saved value has been applied before retrying. If Rebuild fails, inspect fresh logs and contact Discloud support if its deployment environment does not update.
