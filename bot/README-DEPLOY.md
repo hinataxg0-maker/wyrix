@@ -32,3 +32,6 @@ The old optional local Express dashboard source is retained for reference but no
 ## Tests
 
 `npm test` uses local in-memory SQLite and mock Discord/Roblox/Worker responses; no credentials or Discord server mutations are needed. Live Discloud, OAuth, Cloudflare D1, and actual roles still require smoke tests on the real hosts.
+
+## Transitional local mode
+If the Worker rejects credentials or legacy license claims still need migration, explicitly set WYRIX_LICENSE_MODE=local. This uses the existing SQLite licenses and license_claims tables without copying data or issuing new keys in D1. The old slash commands and customer panel continue to use that same store. Cloud-only commands and automatic synchronization are not started unless credentials are configured. Never switch the mode until the D1 migration has been verified; there is no automatic fallback to avoid divergent license records.

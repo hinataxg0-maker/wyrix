@@ -1,6 +1,6 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,MessageFlags,ModalBuilder,TextInputBuilder,TextInputStyle} from 'discord.js';
 import {db} from './db.js';
-import cloud from './wyrix-cloud.cjs';
+import {call as licenseCall} from './license-store.js';
 db.exec('CREATE TABLE IF NOT EXISTS hwid_reset_requests (discord_user TEXT PRIMARY KEY, requested_at INTEGER NOT NULL)');
 const ids={redeem:'wyrix:license:redeem',form:'wyrix:license:form',script:'wyrix:license:script',role:'wyrix:license:role',reset:'wyrix:license:hwid',status:'wyrix:license:status'};
 const privateReply=(i,content)=>i.reply({content,flags:MessageFlags.Ephemeral});
@@ -26,10 +26,10 @@ export async function handleLicenseComponent(i){
  try {
   const actorId=i.user.id;
   if(i.customId===ids.form){
-   await cloud.call({action:'redeem',actorId,key:i.fields.getTextInputValue('key').trim()});
+   await licenseCall({action:'redeem',actorId,key:i.fields.getTextInputValue('key').trim()});
    return i.editReply('License linked to your Discord account.');
   }
-  const {license}=await cloud.call({action:'status',actorId});
+  const {license}=await licenseCall({action:'status',actorId});
   if(i.customId===ids.status)return i.editReply(license?'Active license'+(license.expires_at?' until <t:'+license.expires_at+':F>':'.'):'No active license.');
   if(!license)return i.editReply('Redeem an active license first.');
   if(i.customId===ids.reset){

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import cloud from './wyrix-cloud.cjs';
+import {call as licenseCall,licenseMode} from './license-store.js';
 import {Events,Client,GatewayIntentBits,PermissionFlagsBits as P,SlashCommandBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelType,EmbedBuilder} from 'discord.js';
 import cfg from './config.cjs';
 const {config,isOwner,isStaff,hasRole}=cfg;
@@ -14,11 +15,12 @@ import {openAlt,isAltComponent,handleAltComponent} from './alt.js';
 const e=process.env;
 for(const k of ['DISCORD_TOKEN','CLIENT_ID','GUILD_ID','OWNER_ID']) if(!e[k]) throw Error(`Missing ${k}`);
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
-config(e);
+const mode=licenseMode(e);
+if(mode==='cloud'||e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET)config(e);
 const ticketGate=createTicketGate();
 const embed=(title,description)=>new EmbedBuilder().setColor(0xbfc2cc).setTitle(title).setDescription(description);
 const row=(id,label)=>new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary));
-const commands=[]; const handlers=new Map(); commands.push(...cloud.commands);
+const commands=[]; const handlers=new Map(); if(mode==='cloud')commands.push(...cloud.commands);
 function command(name,description,permission,options,fn){let b=new SlashCommandBuilder().setName(name).setDescription(description);for(const [type,n,d] of options)b[type](o=>o.setName(n).setDescription(d).setRequired(true));commands.push(b.toJSON());handlers.set(name,{permission,fn});}
 const str=(n,d)=>['addStringOption',n,d], user=['addUserOption','user','Target member'], integer=(n,d)=>['addIntegerOption',n,d];
 const owner=i=>{if(!isOwner(i,e))throw Error('Owner only.');};
@@ -43,14 +45,14 @@ command('license-panel','Publish the WYRIX license panel',P.ManageGuild,[],async
 command('owner','Owner status',null,[],async i=>{owner(i);await say(i,`WYRIX online. Audit records: ${db.prepare('SELECT count(*) AS n FROM audit').get().n}`);});
 command('key-create','Create a permanent WYRIX license',null,[str('label','License label')],async i=>{
  owner(i);
- const result=await cloud.call({action:'create',actorId:i.user.id,label:i.options.getString('label'),days:0});
+ const result=await licenseCall({action:'create',actorId:i.user.id,label:i.options.getString('label'),days:0});
  await audit(i,'key-create',result.id);
  await say(i,'Save this key now: '+result.key);
 });
 for(const name of ['key-check','key-revoke'])command(name,'Manage license',null,[str('key','License key')],async i=>{
  if(name==='key-revoke')owner(i);
  try {
-  await cloud.call({action:name==='key-revoke'?'revoke-key':'check',actorId:i.user.id,key:i.options.getString('key')});
+  await licenseCall({action:name==='key-revoke'?'revoke-key':'check',actorId:i.user.id,key:i.options.getString('key')});
   if(name==='key-revoke')await audit(i,name);
   await say(i,name==='key-revoke'?'License revoked.':'Valid license.');
  }catch(e){if(e.message==='invalid-key'||e.message==='not-found')await say(i,'Invalid or unavailable license.');else throw e;}
@@ -74,7 +76,7 @@ command('warnings','View member warnings',P.ModerateMembers,[user],async i=>{
 });
 const cooldown=new Map();
 command('ai','Ask WYRIX AI',null,[str('question','Question')],async i=>{if(!e.OPENAI_API_KEY)throw Error('AI is not configured.');if(Date.now()-(cooldown.get(i.user.id)||0)<30000)throw Error('Please wait 30 seconds.');cooldown.set(i.user.id,Date.now());const ai=new OpenAI({apiKey:e.OPENAI_API_KEY});const r=await ai.responses.create({model:e.OPENAI_MODEL||'gpt-4.1-mini',input:i.options.getString('question').slice(0,2000),max_output_tokens:400});await say(i,r.output_text.slice(0,1900)||'No response.');});
-client.on('interactionCreate',async i=>{if(i.guildId!==e.GUILD_ID||(!i.isChatInputCommand()&&!i.isButton()&&!isAltComponent(i)&&!isLicenseComponent(i)))return;try{if(await cloud.handleInteraction(i))return;if(isLicenseComponent(i)){await handleLicenseComponent(i);return;}if(isAltComponent(i)){await handleAltComponent(i);return;}await i.deferReply({flags:64});if(i.isChatInputCommand()){const h=handlers.get(i.commandName);if(!h){await say(i,'Command unavailable.');return;}if(h.permission&&(!isStaff(i,e)||!i.memberPermissions?.has(h.permission)))throw Error('Permission denied.');await h.fn(i);return;}switch(i.customId){case 'verify':{const role=await i.guild.roles.fetch(e.VERIFIED_ROLE_ID);if(!role||role.id===i.guild.id||role.managed||!role.editable||role.permissions.bitfield!==0n||[e.OWNER_ROLE_ID,e.STAR_MOD_ROLE_ID,e.STAFF_ROLE_ID,e.SUPPORT_ROLE_ID].includes(role.id))throw Error('Unsafe or missing verification role.');await i.member.roles.add(role);await say(i,'Verified.');break;}case 'ticket':{await ticketGate(i.guildId+':'+i.user.id,async()=>{
+client.on('interactionCreate',async i=>{if(i.guildId!==e.GUILD_ID||(!i.isChatInputCommand()&&!i.isButton()&&!isAltComponent(i)&&!isLicenseComponent(i)))return;try{if(mode==='cloud'&&await cloud.handleInteraction(i))return;if(isLicenseComponent(i)){await handleLicenseComponent(i);return;}if(isAltComponent(i)){await handleAltComponent(i);return;}await i.deferReply({flags:64});if(i.isChatInputCommand()){const h=handlers.get(i.commandName);if(!h){await say(i,'Command unavailable.');return;}if(h.permission&&(!isStaff(i,e)||!i.memberPermissions?.has(h.permission)))throw Error('Permission denied.');await h.fn(i);return;}switch(i.customId){case 'verify':{const role=await i.guild.roles.fetch(e.VERIFIED_ROLE_ID);if(!role||role.id===i.guild.id||role.managed||!role.editable||role.permissions.bitfield!==0n||[e.OWNER_ROLE_ID,e.STAR_MOD_ROLE_ID,e.STAFF_ROLE_ID,e.SUPPORT_ROLE_ID].includes(role.id))throw Error('Unsafe or missing verification role.');await i.member.roles.add(role);await say(i,'Verified.');break;}case 'ticket':{await ticketGate(i.guildId+':'+i.user.id,async()=>{
  const previous=db.prepare('SELECT channel FROM tickets WHERE user=? AND guild=?').get(i.user.id,i.guildId);
  if(previous){
   try{const existing=await i.guild.channels.fetch(previous.channel);if(existing){await say(i,'You already have a ticket: <#'+previous.channel+'>');return;}}
@@ -101,7 +103,8 @@ client.on(Events.ChannelDelete,c=>{if(c.guildId===e.GUILD_ID)db.prepare('DELETE 
 client.once(Events.ClientReady,async()=>{
  console.log('WYRIX bot online');
  startGameUpdates(client);
- syncModule.startDashboardSync(client,db,e);
+ if(mode==='cloud'||e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET)syncModule.startDashboardSync(client,db,e);
+ else console.log('WYRIX license mode: local; dashboard sync awaiting service credentials');
  try{
   // Registry only modifies WYRIX commands; unrelated existing commands are preserved.
   const scope=e.COMMAND_SCOPE==='global'?undefined:e.GUILD_ID;
