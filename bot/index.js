@@ -123,4 +123,19 @@ client.once(Events.ClientReady,async()=>{
  const tick=async()=>{if(busy)return;busy=true;try{await finishGiveaways(client,db,e.GUILD_ID);}catch{console.warn('Giveaway loop failed');}finally{busy=false;}};
  setInterval(tick,15000).unref();void tick();
 });
-await client.login(e.DISCORD_TOKEN);
+const loginToken=e.DISCORD_TOKEN.trim().replace(/^Bot\s+/i,'').trim().replace(/^(['"])(.*)\1$/,'$2');
+try {
+ await client.login(loginToken);
+} catch (error) {
+ let fileToken;
+ try { const [{readFileSync},{parse}]=await Promise.all([import('node:fs'),import('dotenv')]); fileToken=parse(readFileSync('.env')).DISCORD_TOKEN; } catch {}
+ console.error('[WYRIX auth] Source:', fileToken===e.DISCORD_TOKEN?'matches .env':fileToken?'runtime variable differs from .env':'runtime only');
+ console.error('[WYRIX auth] Input normalized:', loginToken!==e.DISCORD_TOKEN);
+ console.error('[WYRIX auth] Application ID matches:',Buffer.from(loginToken.split('.')[0]||'','base64url').toString()===e.CLIENT_ID);
+ try {
+  const response=await fetch('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bot '+loginToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+  console.error('[WYRIX auth] Discord REST HTTP:',response.status);
+  if(response.ok){const me=await response.json();console.error('[WYRIX auth] Bot identity matches:',me.id===e.CLIENT_ID);}
+ } catch { console.error('[WYRIX auth] Discord REST unavailable'); }
+ throw error;
+}
