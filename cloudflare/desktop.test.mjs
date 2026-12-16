@@ -35,7 +35,7 @@ const start = await call('/oauth/start?flow='+flow.id);
 const state = new URL(start.headers.get('Location')).searchParams.get('state');
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async url => String(url).includes('/oauth2/token')
-  ? Response.json({access_token:'test'}) : Response.json({id:env.OWNER_ID,username:'test'});
+  ? Response.json({access_token:'test',scope:'identify rpc messages.read'}) : Response.json({id:env.OWNER_ID,username:'test'});
 try {
   const callback = await call('/api/callback?code=test&state='+state,'GET',null,{Cookie:'__Host-wx-desktop='+state});
   const receipt = new URL(callback.headers.get('Location')).searchParams.get('receipt');
@@ -45,6 +45,13 @@ try {
   assert.equal((await call('/api/flow/poll','POST',{...flow,receipt})).status,410);
   const sessionAuth = {Authorization:'Bearer '+session};
   assert.equal((await call('/api/license/redeem','POST',{key},sessionAuth)).status,200);
+  assert.equal((await call('/api/desktop/rpc-config','GET',null,sessionAuth)).status,200);
+  assert.equal((await call('/api/desktop/rpc-exchange','POST',{code:'test-code'},sessionAuth)).status,200);
+  assert.equal((await call('/api/desktop/sessions','POST',{channels:[]},sessionAuth)).status,410);
+  globalThis.fetch=async url=>String(url).includes('/oauth2/token')?Response.json({access_token:'test',scope:'identify rpc messages.read'}):Response.json({id:'223456789012345678'});
+  assert.equal((await call('/api/desktop/rpc-exchange','POST',{code:'test-code'},sessionAuth)).status,403);
+  globalThis.fetch=async url=>String(url).includes('/oauth2/token')?Response.json({access_token:'test',scope:'identify'}):Response.json({id:env.OWNER_ID});
+  assert.equal((await call('/api/desktop/rpc-exchange','POST',{code:'test-code'},sessionAuth)).status,403);
   const me = await (await call('/api/me','GET',null,sessionAuth)).json();
   assert.equal(me.license.id,id);
   assert.equal((await webLicenses(request('/api/licenses','POST',{label:'X',days:0}),env,env.OWNER_ID)).status,403);

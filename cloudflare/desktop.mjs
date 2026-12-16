@@ -1,4 +1,3 @@
-import {sessionFeed,channelCheck} from './session-feed.mjs';
 const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
 const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -158,13 +157,25 @@ export async function desktop(r, e) {
     const token = (r.headers.get('Authorization') || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
     const session = token && await query(e, 'SELECT user_id,username FROM wx_desktop_sessions WHERE token_hash=? AND expires>?', await hash(token), Date.now()).first();
     if (!session) return json({ error: 'unauthorized' }, 401);
-    if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p) && r.method === 'POST') {
+    // No bot-based channel access: exchange only a user-approved native RPC OAuth code.
+    if (p === '/api/desktop/rpc-config' && r.method === 'GET') {
+      if (!await active(e, session.user_id)) return json({error:'license-required'},403);
+      return json({clientId:e.CLIENT_ID});
+    }
+    if (p === '/api/desktop/rpc-exchange' && r.method === 'POST') {
       if (!await active(e, session.user_id)) return json({error:'license-required'},403);
       if (await limited(r,e)) return json({error:'rate-limit'},429);
-      const input=await body(r);
-      const result= p.endsWith('/channel-check')?await channelCheck(e,session.user_id,input):await sessionFeed(e,session.user_id,input);
-      const {status,...payload}=result;return json(payload,status);
+      const {code}=await body(r);
+      if(typeof code!=='string'||!/^[-A-Za-z0-9_]{8,512}$/.test(code))return json({error:'invalid-input'},400);
+      const result=await fetch('https://discord.com/api/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code}),signal:AbortSignal.timeout(10000)});
+      if(!result.ok)return json({error:'rpc-denied'},403);
+      const grant=await result.json(),scopes=String(grant.scope||'').split(/\s+/);
+      if(!grant.access_token||!scopes.includes('identify')||!scopes.includes('rpc')||!scopes.includes('messages.read'))return json({error:'rpc-denied'},403);
+      const me=await fetch('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bearer '+grant.access_token},signal:AbortSignal.timeout(10000)});
+      if(!me.ok||(await me.json()).id!==session.user_id)return json({error:'account-mismatch'},403);
+      return json({accessToken:grant.access_token});
     }
+    if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p))return json({error:'upgrade-required'},410);
     if (p === '/api/me' && r.method === 'GET') {
       const lic = await active(e, session.user_id);
       return json({ id: session.user_id, username: session.username, owner: session.user_id === e.OWNER_ID, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });

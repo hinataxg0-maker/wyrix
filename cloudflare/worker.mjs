@@ -50,7 +50,7 @@ export default {
     }
     const path = url.pathname;
     if(path.startsWith('/raw/'))return rawScript(request,env);
-    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check']);
+    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange']);
     const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');
     const desktopSession = /^Bearer [a-f0-9]{64}$/.test(request.headers.get('Authorization') || '') && (path === '/api/me' || path === '/api/logout' || path.startsWith('/api/admin/'));
     if (desktopRoutes.has(path) || desktopCallback || desktopSession) return desktop(request, env);
