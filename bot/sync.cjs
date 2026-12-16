@@ -16,7 +16,8 @@ function startDashboardSync(client,db,env=process.env,fetcher=fetch){
     audit:db.prepare('SELECT actor,action,detail,time FROM audit ORDER BY id DESC LIMIT 100').all()};
    const r=await fetcher(origin+'/api/sync',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
      headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify(data)});
-   if(!r.ok)throw Error('HTTP '+r.status);
+   if(!r.ok){console.warn('WYRIX dashboard sync HTTP:',r.status);return false;}
+   console.log('WYRIX dashboard sync OK:',r.status);
    return true;
   }catch{console.warn('WYRIX dashboard sync unavailable');return false;}
   finally{busy=false;}
