@@ -1,4 +1,4 @@
-import {sessionFeed} from './session-feed.mjs';
+import {sessionFeed,channelCheck} from './session-feed.mjs';
 const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
 const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -158,10 +158,11 @@ export async function desktop(r, e) {
     const token = (r.headers.get('Authorization') || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
     const session = token && await query(e, 'SELECT user_id,username FROM wx_desktop_sessions WHERE token_hash=? AND expires>?', await hash(token), Date.now()).first();
     if (!session) return json({ error: 'unauthorized' }, 401);
-    if (p === '/api/desktop/sessions' && r.method === 'POST') {
+    if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p) && r.method === 'POST') {
       if (!await active(e, session.user_id)) return json({error:'license-required'},403);
       if (await limited(r,e)) return json({error:'rate-limit'},429);
-      const result=await sessionFeed(e,session.user_id,await body(r));
+      const input=await body(r);
+      const result= p.endsWith('/channel-check')?await channelCheck(e,session.user_id,input):await sessionFeed(e,session.user_id,input);
       const {status,...payload}=result;return json(payload,status);
     }
     if (p === '/api/me' && r.method === 'GET') {

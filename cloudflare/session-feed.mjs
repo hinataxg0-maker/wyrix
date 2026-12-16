@@ -28,29 +28,59 @@ export function privateLink(message){
   }
   return null;
 }
+function discordContext(e,user,fetcher){
+  if(!e.DISCORD_TOKEN||!ID.test(e.CLIENT_ID||'')||!ID.test(user||''))throw Error('configuration');
+  const discord=async p=>{
+    const r=await fetcher('https://discord.com/api/v10'+p,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN},signal:AbortSignal.timeout(7000)});
+    if(r.status===429)throw Error('rate-limit');
+    if(r.status===401)throw Error('configuration');
+    if(r.status===403||r.status===404)return null;
+    if(!r.ok)throw Error('discord-unavailable');
+    return r.json();
+  };
+  const guilds=new Map();
+  async function inspect(id){
+    const channel=await discord('/channels/'+id);
+    if(!channel||channel.id!==id)return {id,status:'bot-unavailable'};
+    if(!ID.test(channel.guild_id||'')||![0,5].includes(channel.type))return {id,status:'unsupported-channel'};
+    const gid=channel.guild_id,gp='/guilds/'+gid;
+    if(!guilds.has(gid))guilds.set(gid,Promise.all([discord(gp),discord(gp+'/roles'),discord(gp+'/members/'+user),discord(gp+'/members/'+e.CLIENT_ID)]));
+    const [guild,roles,member,bot]=await guilds.get(gid);
+    if(!guild||guild.id!==gid||!Array.isArray(roles)||!bot)return {id,status:'bot-unavailable'};
+    if(!member||member.pending)return {id,status:'not-member'};
+    if(!canRead(guild,roles,member,channel,user))return {id,status:'forbidden'};
+    if(!canRead(guild,roles,bot,channel,e.CLIENT_ID))return {id,status:'bot-unavailable'};
+    return {id,status:'accessible',name:String(channel.name||id).slice(0,100),guildId:gid,guildName:String(guild.name||gid).slice(0,100)};
+  }
+  return {discord,inspect};
+}
+const failure=err=>({error:['rate-limit','configuration'].includes(err.message)?err.message:'discord-unavailable',status:err.message==='rate-limit'?429:503});
+export async function channelCheck(e,user,input,fetcher=fetch){
+  if(!ID.test(input?.id||''))return {error:'invalid-input',status:400};
+  try{
+    const result=await discordContext(e,user,fetcher).inspect(input.id);
+    return result.status==='accessible'?{channel:result,status:200}:{error:result.status,status:403};
+  }catch(err){return failure(err);}
+}
 export async function sessionFeed(e,user,input,now=Date.now(),fetcher=fetch){
-  if(!e.DISCORD_TOKEN||!ID.test(e.GUILD_ID||''))return {error:'configuration',status:503};
   const channels=input?.channels;
   if(!Array.isArray(channels)||channels.length<1||channels.length>8||channels.some(c=>!ID.test(c?.id||'')||!ID.test(c?.after||''))||new Set(channels.map(c=>c.id)).size!==channels.length)return {error:'invalid-input',status:400};
   const floor=((BigInt(now-120000)-EPOCH)<<22n);
-  const discord=async p=>{const r=await fetcher('https://discord.com/api/v10'+p,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN},signal:AbortSignal.timeout(7000)});if(r.status===429)throw Error('rate-limit');if(r.status===401)throw Error('configuration');if(r.status===403||r.status===404)return null;if(!r.ok)throw Error('discord-unavailable');return r.json();};
   try{
-    const guildPath='/guilds/'+e.GUILD_ID;
-    const [guild,roles,member]=await Promise.all([discord(guildPath),discord(guildPath+'/roles'),discord(guildPath+'/members/'+user)]);
-    if(!guild||!roles||!member||member.pending)return {error:'forbidden',status:403};
+    const {discord,inspect}=discordContext(e,user,fetcher);
     const results=[];
     for(const c of channels){
-      const channel=await discord('/channels/'+c.id);
-      if(!channel||channel.guild_id!==guild.id||![0,5].includes(channel.type)||!canRead(guild,roles,member,channel,user)){results.push({id:c.id,status:'forbidden',events:[]});continue;}
+      const details=await inspect(c.id);
+      if(details.status!=='accessible'){results.push({...details,events:[]});continue;}
       const after=BigInt(c.after)>floor?BigInt(c.after):floor;
       const messages=await discord('/channels/'+c.id+'/messages?after='+after+'&limit=50');
-      if(!Array.isArray(messages)){results.push({id:c.id,status:'forbidden',events:[]});continue;}
+      if(!Array.isArray(messages)){results.push({id:c.id,status:'bot-unavailable',events:[]});continue;}
       let cursor=after;
       const events=[];
       for(const m of messages){if(!ID.test(m.id)||BigInt(m.id)<=after)continue;if(BigInt(m.id)>cursor)cursor=BigInt(m.id);const link=privateLink(m);if(link)events.push({id:m.id,link});}
       events.sort((x,y)=>BigInt(x.id)<BigInt(y.id)?-1:1);
-      results.push({id:c.id,status:'accessible',cursor:String(cursor),events});
+      results.push({...details,cursor:String(cursor),events});
     }
     return {channels:results,status:200};
-  }catch(err){return {error:['rate-limit','configuration'].includes(err.message)?err.message:'discord-unavailable',status:err.message==='rate-limit'?429:503};}
+  }catch(err){return failure(err);}
 }
