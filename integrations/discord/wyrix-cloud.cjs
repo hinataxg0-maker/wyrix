@@ -1,26 +1,19 @@
 'use strict';
 // Register these JSON definitions alongside the bot's existing slash commands.
 const commands=[
- {name:'wyrix-key',description:'Gerenciar licenças WYRIX',type:1,options:[
-  {type:1,name:'criar',description:'Criar uma key',options:[
-   {type:3,name:'nome',description:'Nome da licença',required:true,max_length:80},
-   {type:4,name:'dias',description:'Dias de acesso, 0 para permanente',required:true,min_value:0,max_value:3650}]},
-  {type:1,name:'listar',description:'Listar as últimas keys'},
-  {type:1,name:'revogar',description:'Revogar uma licença',options:[
-   {type:3,name:'id',description:'ID da licença',required:true,min_length:32,max_length:32}]}]},
- {name:'wyrix-license',description:'Consultar ou resgatar sua licença',type:1,options:[
-  {type:1,name:'resgatar',description:'Resgatar uma key na sua conta',options:[
-   {type:3,name:'key',description:'Key WYRIX',required:true,max_length:80}]},
-  {type:1,name:'status',description:'Consultar sua licença'}]}
+ {name:'wyrix-key',description:'Manage WYRIX licenses',type:1,options:[
+  {type:1,name:'create',description:'Create a key',options:[
+   {type:3,name:'label',description:'License name',required:true,max_length:80},
+   {type:4,name:'days',description:'Access days, 0 for permanent',required:true,min_value:0,max_value:3650}]},
+  {type:1,name:'list',description:'List recent keys'},
+  {type:1,name:'revoke',description:'Revoke a license',options:[
+   {type:3,name:'id',description:'License ID',required:true,min_length:32,max_length:32}]}]},
+ {name:'wyrix-license',description:'Check or redeem your license',type:1,options:[
+  {type:1,name:'redeem',description:'Redeem a key on your account',options:[
+   {type:3,name:'key',description:'WYRIX key',required:true,max_length:80}]},
+  {type:1,name:'status',description:'Check your license'}]}
 ];
-function config(){
- const raw=process.env.WYRIX_LICENSE_URL||process.env.WYRIX_SITE||'https://wyrixx.hinataxg0.workers.dev';
- const secret=process.env.WYRIX_BOT_SERVICE_SECRET||process.env.SYNC_SECRET|| (process.env.DISCORD_TOKEN ? require('node:crypto').createHash('sha256').update('wyrix-sync-v1:'+process.env.DISCORD_TOKEN).digest('hex') : '');
- let u;try{u=new URL(raw);}catch{throw Error('config');}
- if(u.username||u.password||u.search||u.hash||u.pathname!=='/'||
-  (u.protocol!=='https:'&&!(u.protocol==='http:'&&u.hostname==='127.0.0.1'))||!/^[a-f0-9]{64}$/.test(secret))throw Error('config');
- return {origin:u.origin,secret};
-}
+const {config,isOwner}=require('./config.cjs');
 async function call(data){
  const {origin,secret}=config();
  const r=await fetch(origin+'/api/bot',{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
@@ -36,22 +29,23 @@ async function handleInteraction(i){
   const sub=i.options.getSubcommand(),actorId=i.user.id;
   let data;
   if(i.commandName==='wyrix-key'){
-   if(sub==='criar')data={action:'create',label:i.options.getString('nome',true),days:i.options.getInteger('dias',true)};
-   else if(sub==='listar')data={action:'list'};
-   else if(sub==='revogar')data={action:'revoke',id:i.options.getString('id',true)};
-  }else if(sub==='resgatar')data={action:'redeem',key:i.options.getString('key',true)};
+   if(!isOwner(i))throw Error('forbidden');
+   if(sub==='create')data={action:'create',label:i.options.getString('label',true),days:i.options.getInteger('days',true)};
+   else if(sub==='list')data={action:'list'};
+   else if(sub==='revoke')data={action:'revoke',id:i.options.getString('id',true)};
+  }else if(sub==='redeem')data={action:'redeem',key:i.options.getString('key',true)};
   else if(sub==='status')data={action:'status'};
   if(!data)throw Error('invalid-input');
   const r=await call({...data,actorId});
   let message;
-  if(data.action==='create')message='Key criada. Guarde agora, ela só aparece uma vez.\n'+r.key+'\nID: '+r.id;
-  else if(data.action==='list')message=r.keys.length?r.keys.slice(0,12).map(k=>k.id+' · '+String(k.label).replace(/[\r\n]/g,' ').slice(0,40)+' · '+(k.revoked_at?'revogada':k.claimed_by?'resgatada':'disponível')).join('\n'):'Nenhuma key.';
-  else if(data.action==='status')message=r.license?'Licença ativa'+(r.license.expires_at?' até <t:'+r.license.expires_at+':F>': ' permanentemente')+'.':'Sem licença ativa.';
-  else message=data.action==='redeem'?'Key vinculada à sua conta.':'Licença revogada.';
+  if(data.action==='create')message='Key created. Save it now; it is shown once.\n'+r.key+'\nID: '+r.id;
+  else if(data.action==='list')message=r.keys.length?r.keys.slice(0,12).map(k=>k.id+' · '+String(k.label).replace(/[\r\n]/g,' ').slice(0,40)+' · '+(k.revoked_at?'revoked':k.claimed_by?'redeemed':'available')).join('\n'):'No keys.';
+  else if(data.action==='status')message=r.license?'Active license'+(r.license.expires_at?' until <t:'+r.license.expires_at+':F>': ' permanently')+'.':'No active license.';
+  else message=data.action==='redeem'?'Key linked to your account.':'License revoked.';
   await i.editReply({content:message.slice(0,1900),allowedMentions:{parse:[]}});
  }catch(e){
-  const errors={forbidden:'Somente o owner pode gerenciar keys.','invalid-key':'Key inválida, usada ou revogada.','invalid-input':'Dados inválidos.','not-found':'Licença não encontrada.'};
-  await i.editReply({content:errors[e.message]||'Falha ao conectar ao serviço de licenças. Confira a configuração.',allowedMentions:{parse:[]}});
+  const errors={forbidden:'Owner only.','invalid-key':'Invalid, used or revoked key.','invalid-input':'Invalid input.','not-found':'License not found.'};
+  await i.editReply({content:errors[e.message]||'License service unavailable. Check configuration.',allowedMentions:{parse:[]}});
  }
  return true;
 }

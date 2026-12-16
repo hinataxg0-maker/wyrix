@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import Database from 'better-sqlite3';
+process.env.WYRIX_DB_PATH=':memory:';
+const {createLocalLicenseStore,licenseMode}=await import('../license-store.js');
+test('explicit local mode preserves old keys, claims and revocations',async()=>{
+ const d=new Database(':memory:');d.exec('CREATE TABLE licenses(hash TEXT PRIMARY KEY,label TEXT,revoked INTEGER DEFAULT 0);CREATE TABLE license_claims(license_hash TEXT PRIMARY KEY,discord_user TEXT NOT NULL)');
+ const existing='WYRIX-'+'a'.repeat(48),digest=createHash('sha256').update(existing).digest('hex');
+ d.prepare('INSERT INTO licenses VALUES(?,?,0)').run(digest,'existing');d.prepare('INSERT INTO license_claims VALUES(?,?)').run(digest,'member');
+ const call=createLocalLicenseStore(d,{OWNER_ID:'owner'});
+ assert.equal(licenseMode({WYRIX_LICENSE_MODE:'local'}),'local');
+ assert.ok((await call({action:'status',actorId:'member'})).license);
+ await assert.rejects(call({action:'redeem',key:existing,actorId:'other'}),/invalid-key/);
+ await assert.rejects(call({action:'revoke-key',key:existing,actorId:'member'}),/forbidden/);
+ const created=await call({action:'create',label:'new',days:0,actorId:'owner'});
+ assert.ok((await call({action:'check',key:created.key,actorId:'member'})).valid);
+ await call({action:'revoke-key',key:existing,actorId:'owner'});
+ assert.equal((await call({action:'status',actorId:'member'})).license,null);
+ d.close();
+});
