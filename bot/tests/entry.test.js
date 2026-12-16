@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Client,Events,PermissionFlagsBits as P} from 'discord.js';
-Object.assign(process.env,{DISCORD_TOKEN:'test-only',CLIENT_ID:'test',GUILD_ID:'guild',OWNER_ID:'owner',OWNER_ROLE_ID:'owner-role',STAFF_ROLE_ID:'staff-role',STAR_MOD_ROLE_ID:'star-role',WYRIX_SITE:'https://infinitysearch.org',SYNC_SECRET:'a'.repeat(64),WYRIX_DB_PATH:':memory:'});
+Object.assign(process.env,{DISCORD_TOKEN:'test-only',CLIENT_ID:'test',GUILD_ID:'guild',OWNER_ID:'owner',OWNER_ROLE_ID:'owner-role',STAFF_ROLE_ID:'staff-role',STAR_MOD_ROLE_ID:'star-role',WYRIX_SITE:'https://wyrixx.hinataxg0.workers.dev',SYNC_SECRET:'a'.repeat(64),WYRIX_DB_PATH:':memory:'});
 let client;
 const login=Client.prototype.login;
 Client.prototype.login=async function(){client=this;return 'test';};

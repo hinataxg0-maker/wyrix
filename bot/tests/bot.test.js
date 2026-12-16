@@ -7,14 +7,15 @@ import {moderationAllowed,createTicketGate,finishGiveaways} from '../operations.
 process.env.WYRIX_DB_PATH=':memory:';
 const {db}=await import('../db.js');
 const {startGameUpdates}=await import('../game-updates.js');
-const env={GUILD_ID:'guild',OWNER_ID:'owner',OWNER_ROLE_ID:'owner-role',STAFF_ROLE_ID:'staff-role',STAR_MOD_ROLE_ID:'star-role',SYNC_SECRET:'a'.repeat(64),WYRIX_SITE:'https://infinitysearch.org'};
+const env={GUILD_ID:'guild',OWNER_ID:'owner',OWNER_ROLE_ID:'owner-role',STAFF_ROLE_ID:'staff-role',STAR_MOD_ROLE_ID:'star-role',SYNC_SECRET:'a'.repeat(64),WYRIX_SITE:'https://wyrixx.hinataxg0.workers.dev'};
 function interaction(id,roles,guildId='guild'){
  return {guildId,user:{id},member:{roles:{cache:new Set(roles),highest:{position:10}}},guild:{ownerId:'guild-owner'}};
 }
 test('configuration rejects non-HTTPS, conflicting hosts and malformed secrets',()=>{
- assert.equal(cfg.config(env).origin,'https://infinitysearch.org');
+ assert.equal(cfg.config(env).origin,'https://wyrixx.hinataxg0.workers.dev');
  assert.throws(()=>cfg.config({...env,WYRIX_LICENSE_URL:'https://wrong.test'}));
- assert.throws(()=>cfg.config({...env,WYRIX_SITE:'http://infinitysearch.org'}));
+ assert.throws(()=>cfg.config({...env,WYRIX_SITE:'http://wyrixx.hinataxg0.workers.dev'}));
+ assert.throws(()=>cfg.config({...env,WYRIX_SITE:'https://infinitysearch.org'}));
  assert.throws(()=>cfg.config({...env,SYNC_SECRET:'wrong',DISCORD_TOKEN:'test'}));
  assert.throws(()=>cfg.config({...env,WYRIX_BOT_SERVICE_SECRET:'b'.repeat(64)}));
 });
@@ -78,7 +79,7 @@ test('dashboard sync uses configured HTTPS origin, no token in body and correct 
  const client={isReady:()=>true,user:{tag:'WYRIX'},guilds:{cache:new Map([['guild',{memberCount:42}]])}};
  const sync=syncModule.startDashboardSync(client,db,env,async (url,opts)=>{request={url,opts};return new Response('{}');});
  sync.stop();
- assert.equal(request.url,'https://infinitysearch.org/api/sync');
+ assert.equal(request.url,'https://wyrixx.hinataxg0.workers.dev/api/sync');
  assert.equal(request.opts.redirect,'error');assert.equal(request.opts.headers.Authorization,'Bearer '+env.SYNC_SECRET);
  assert.equal(JSON.parse(request.opts.body).overview[0].members,42);
  assert.ok(!request.opts.body.includes(env.SYNC_SECRET));
