@@ -5,7 +5,8 @@ Object.assign(process.env,{DISCORD_TOKEN:'test-only',CLIENT_ID:'test',GUILD_ID:'
 let client;
 const login=Client.prototype.login;
 Client.prototype.login=async function(){client=this;return 'test';};
-try{await import('../index.js');}finally{Client.prototype.login=login;}
+let entry;
+try{entry=await import('../index.js');}finally{Client.prototype.login=login;}
 const {db}=await import('../db.js');
 test('entrypoint registers handler and enforces staff and owner permission',async()=>{
  let reply, deferred;
@@ -26,4 +27,12 @@ test('entrypoint registers handler and enforces staff and owner permission',asyn
  assert.equal(reply.content,'Action recorded.');
  assert.equal(db.prepare('SELECT count(*) AS n FROM warnings').get().n,1);
  assert.equal(db.prepare('SELECT count(*) AS n FROM audit WHERE action=?').get('warn').n,1);
+});
+
+test('explicit file token mode overrides stale runtime variable without falling back',()=>{
+ const select=entry.selectDiscordToken;
+ assert.equal(select({DISCORD_TOKEN:'runtime'},{DISCORD_TOKEN:'old'}).token,'runtime');
+ assert.equal(select({DISCORD_TOKEN:'runtime'},{WYRIX_TOKEN_SOURCE:'file',DISCORD_TOKEN:'fresh'}).token,'fresh');
+ assert.throws(()=>select({DISCORD_TOKEN:'runtime'},{WYRIX_TOKEN_SOURCE:'file',DISCORD_TOKEN:''}),/Missing DISCORD_TOKEN/);
+ assert.throws(()=>select({DISCORD_TOKEN:'runtime'},{WYRIX_TOKEN_SOURCE:'invalid'}),/Invalid WYRIX_TOKEN_SOURCE/);
 });
