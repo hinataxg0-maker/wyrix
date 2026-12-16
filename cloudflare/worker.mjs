@@ -15,7 +15,7 @@ if(p==='sync'&&r.method==='POST'){if(!e.SYNC_SECRET||r.headers.get('Authorizatio
 if(!c.wx_session)return json({error:'Sign in'},401);const sid=await hash(c.wx_session);const s=await e.DB.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').bind(sid,Date.now()).first();if(!s)return json({error:'Sign in'},401);
 if(p==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==base)return json({},403);await e.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run();return new Response(null,{status:204,headers:{'Set-Cookie':cookie('wx_session','',0)}})}
 const m=await discord(`/guilds/${e.GUILD_ID}/members/${s.uid}`,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN}});if(m.status===404)return json({},403);if(!m.ok)return json({},503);const roles=(await m.json()).roles||[];const role=s.uid===e.OWNER_ID&&roles.includes(e.OWNER_ROLE_ID)?'Owner':roles.includes(e.STAR_MOD_ROLE_ID)?'Star Mod':roles.includes(e.STAFF_ROLE_ID)?'Staff':null;if(!role)return json({},403);
-if(p==='me'&&r.method==='GET')return json({name:s.name,role});
+if(p==='me'&&r.method==='GET')return json({name:s.name,role,consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
 if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();if(!a)return json({updated:null,data:{}});const d=JSON.parse(a.data);const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:role==='Star Mod'?['overview','tickets','giveaways','audit']:['tickets'];return json({updated:a.updated,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
 return json({},404);
 }catch{return json({error:'Service unavailable'},503)}}
@@ -48,3 +48,4 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+

@@ -1,30 +1,9 @@
-# WYRIX V6 on Cloudflare Workers
+# WYRIX V6 — existing Cloudflare Worker
 
-Deploy this directory to the existing `wyrixx` Worker. Register
-`https://<production-host>/api/callback` in Discord OAuth2 Redirects. Set
-`BASE_URL` to the exact production origin in Worker settings, without a path.
+This is the Discord operations dashboard for the existing `wyrixx` Worker. It remains separate from the public creator portal hosted on Netlify; a portal link connects the two interfaces without changing the bot's role checks or D1 schema.
 
-Create or select the existing D1 database in the same Cloudflare account. Add
-its production binding to `wrangler.toml` before enabling Git-based deploys:
+The existing Worker Build should use `cloudflare` as its build root and `npx wrangler deploy` as its deploy command. If builds are not connected to the GitHub repository, publish this directory to the existing Worker with Wrangler. Do not create a replacement Worker or database.
 
-```toml
-[[d1_databases]]
-binding = "DB"
-database_name = "<existing D1 name>"
-database_id = "<existing D1 ID>"
-```
+Register the existing production callback URL (`https://<production-host>/api/callback`) in Discord OAuth2 Redirects and keep `BASE_URL` set to the exact Worker origin. Preserve the current D1 binding and encrypted Worker secrets: `CLIENT_SECRET`, `DISCORD_TOKEN`, and `SYNC_SECRET`. The bot sync integration uses the already provisioned `SYNC_SECRET`; this site change does not restart or replace the bot on Discloud.
 
-From this directory run `npx wrangler d1 migrations apply DB --remote` and
-`npx wrangler deploy` with an authenticated Cloudflare session. For Workers
-Builds, set the build root to `cloudflare` and use `npx wrangler deploy` as
-the deploy command.
-
-Set `CLIENT_SECRET` and `DISCORD_TOKEN` as encrypted Worker secrets. The
-Worker uses the token to check guild roles. For an already configured Discloud
-sync integration, set `SYNC_SECRET` to the value already provisioned on the
-bot. Without that integration the workspace can sign in and will show that no
-bot snapshot has arrived. The deployment does not require a bot restart.
-
-Check that `/` serves the site, `/api/login` redirects to Discord, and an
-authorized Discord account can complete the callback. Check that `/api/me`
-returns 401 in a signed-out browser.
+The UI uses `/api/login`, `/api/callback`, `/api/me`, `/api/data`, and `/api/logout`. `/api/me` returns the existing authorized role and the Netlify creator portal URL. The role-gated data endpoints and current D1 schema remain unchanged.

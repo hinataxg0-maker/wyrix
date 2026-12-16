@@ -2,9 +2,15 @@
   publish = "."
   functions = "netlify/functions"
 
+[[redirects]]
+  from = "/hub/:slug"
+  to = "/.netlify/functions/public-hub?slug=:slug"
+  status = 200
+
 [[headers]]
   for = "/*"
   [headers.values]
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "DENY"
+
