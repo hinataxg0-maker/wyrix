@@ -18,7 +18,7 @@ async function api(path, options) {
   const r = await fetch(path, { cache: 'no-store', ...options });
   if (r.status === 401) { const error = Error('Please sign in again.'); error.status = 401; throw error; }
   if (r.status === 403) throw Error('Access denied. Check your Discord roles.');
-  if (!r.ok) throw Error('Service unavailable (' + r.status + ').');
+  if (!r.ok) { const body = await r.json().catch(() => ({})); throw Error(typeof body.error === 'string' && body.error.length < 250 ? body.error : 'Service unavailable (' + r.status + ').'); }
   return r.status === 204 ? {} : r.json();
 }
 function rows(root, items, empty = 'No records yet.') {
@@ -67,6 +67,60 @@ async function licenses(root, n) {
   };
   await refresh();
 }
+async function scriptsStudio(root, n) {
+  const panel=el('article',undefined,'studio-panel');
+  panel.append(el('h2','Script Studio'),el('p','Create and version your Lua/Luau source. Only explicitly published versions are available through a public raw URL.','muted'));
+  const form=el('form',undefined,'studio-form');
+  const field=(label,input)=>{const wrap=el('label',label,'studio-field');wrap.append(input);return wrap;};
+  const name=el('input');name.required=true;name.maxLength=80;name.placeholder='WYRIX Hub';
+  const slug=el('input');slug.required=true;slug.maxLength=64;slug.pattern='[a-z0-9][a-z0-9-]{2,63}';slug.placeholder='wyrix-hub';
+  const file=el('input');file.type='file';file.accept='.lua,.luau,text/plain';
+  const source=el('textarea');source.required=true;source.rows=14;source.spellcheck=false;source.placeholder='-- Paste your Lua/Luau source here';
+  const pack=el('input');pack.type='checkbox';
+  const toggle=el('label',undefined,'studio-check');toggle.append(pack,el('span','Obfuscate (reversible escaped source package)'));
+  const submit=el('button','Save draft version');submit.type='submit';
+  const notice=el('p','','notice');notice.hidden=true;notice.setAttribute('role','status');
+  const report=t=>{notice.textContent=t;notice.hidden=false;};
+  const details=el('div',undefined,'studio-fields');details.append(field('Project name',name),field('URL slug',slug));
+  const sourceLabel=field('Source code',source);
+  const size=el('small','0 bytes / 128 KiB');
+  source.oninput=()=>{size.textContent=new TextEncoder().encode(source.value).length.toLocaleString()+' bytes / 128 KiB';};
+  name.oninput=()=>{if(!slug.value)slug.value=name.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);};
+  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>128*1024)throw Error('Maximum file size is 128 KiB.');source.value=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());source.oninput();if(!name.value){name.value=f.name.replace(/\.(lua|luau)$/i,'');name.oninput();}}catch(e){report(e.message);}};
+  form.append(details,field('Upload Lua or Luau',file),sourceLabel,size,toggle,submit);
+  panel.append(form,notice);root.append(panel);
+  const projects=el('div',undefined,'studio-projects');root.append(projects);
+  async function mutate(path,body){return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
+  async function copy(value){try{await navigator.clipboard.writeText(value);report('Copied to clipboard.');}catch{report('Clipboard unavailable. Select and copy the text manually.');}}
+  function loadstring(url){return 'local HttpService = game:GetService("HttpService")\nlocal source = HttpService:GetAsync('+JSON.stringify(url)+')\nlocal fn, err = loadstring(source)\nassert(fn, err)\nreturn fn()';}
+  async function refresh(){
+    const data=await api('/api/scripts');if(n!==requestNumber)return;
+    projects.replaceChildren(el('h2','Projects & versions'));
+    if(!data.projects.length){projects.append(el('article','No scripts yet. Save your first draft.','muted'));return;}
+    for(const project of data.projects){
+      const card=el('article');const head=el('div',undefined,'studio-project-head');head.append(el('h2',project.name),el('span',project.published_version?'Published':'Unpublished','studio-state'));card.append(head,el('p',project.slug,'muted'));
+      const versions=data.versions.filter(v=>v.slug===project.slug).sort((a,b)=>b.version-a.version);
+      if(project.published_version){
+        const url=new URL('/raw/'+project.slug+'.lua',location.origin).href;
+        const raw=el('input');raw.readOnly=true;raw.value=url;raw.setAttribute('aria-label','Public raw URL');
+        const loader=el('textarea');loader.readOnly=true;loader.rows=5;loader.value=loadstring(url);loader.setAttribute('aria-label','WYRIX loadstring');
+        const actions=el('div',undefined,'studio-actions');actions.append(button('Copy raw URL',()=>copy(url)),button('Copy loadstring',()=>copy(loader.value)),button('Unpublish',async()=>{if(!confirm('Unpublish this project? Its public raw URL will stop serving the script.'))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});report('Project unpublished.');await refresh();}catch(e){report(e.message);}}));
+        card.append(field('Public raw URL',raw),field('WYRIX server-side loader',loader),el('p','For your own Roblox experience: HTTP requests and ServerScriptService.LoadStringEnabled must be enabled. Published code is publicly readable; escaped packaging is reversible.','muted'),actions);
+      }
+      for(const v of versions){
+        const row=el('div',undefined,'studio-version');
+        row.append(el('span','v'+v.version+' · '+(v.id===project.published_version?'Live':'Draft')+' · '+(v.obfuscated?'Escaped package':'Original')+' · '+new Date(v.created).toLocaleString()));
+        const actions=el('div',undefined,'studio-actions');
+        actions.append(button('Edit as new version',async()=>{try{const d=await api('/api/scripts/source/'+v.id);if(n!==requestNumber)return;name.value=project.name;slug.value=project.slug;source.value=d.source;pack.checked=Boolean(d.obfuscated);source.oninput();source.focus();}catch(e){report(e.message);}}));
+        if(v.id!==project.published_version)actions.append(button('Publish',async()=>{if(!confirm('Publish this version at a public raw URL? Anyone with the URL can read the code.'))return;try{await mutate('/api/scripts/publish',{slug:project.slug,id:v.id});report('Version published.');await refresh();}catch(e){report(e.message);}}));
+        row.append(actions);card.append(row);
+      }
+      projects.append(card);
+    }
+  }
+  form.onsubmit=async event=>{event.preventDefault();submit.disabled=true;try{const bytes=new TextEncoder().encode(source.value).length;if(bytes>128*1024)throw Error('Maximum source size is 128 KiB.');await mutate('/api/scripts',{name:name.value,slug:slug.value,source:source.value,obfuscate:pack.checked});report('Draft saved. Publish a version when ready.');await refresh();}catch(e){report(e.message);}finally{submit.disabled=false;}};
+  await refresh();
+}
 async function show(p) {
   if (!user || !pages[user.role].includes(p)) return;
   current = p; const n = ++requestNumber;
@@ -79,6 +133,7 @@ async function show(p) {
   root.append(el('p','Loading…','muted'));
   try {
     if (p === 'Licenses') { root.replaceChildren(); await licenses(root,n); return; }
+    if (p === 'Scripts') { root.replaceChildren(); await scriptsStudio(root,n); return; }
     const result = await api('/api/data');
     if (n !== requestNumber) return;
     snapshot = result.data; updated = result.updated;
@@ -125,7 +180,7 @@ async function init() {
     }
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
-    setInterval(() => { if (current && current !== 'Licenses' && !document.hidden) show(current); }, 60000);
+    setInterval(() => { if (current && !['Licenses','Scripts'].includes(current) && !document.hidden) show(current); }, 60000);
   } catch (err) { if (err.status !== 401) $('status').textContent = err.message; }
 }
 $('logout').onclick = async () => {
