@@ -1,3 +1,4 @@
+import {desktopControl} from './desktop-control.mjs';
 import { desktop, webLicenses, syncCredential } from './desktop.mjs';
 import {scriptsApi,rawScript} from './scripts.mjs';
 import {scriptAccessApi} from './script-access.mjs';
@@ -22,6 +23,7 @@ if(p==='library'||p.startsWith('library/'))return await scriptAccessApi(r,e,s.ui
 const m=await discord(`/guilds/${e.GUILD_ID}/members/${s.uid}`,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN}}).catch(()=>null);
 const roles=m?.ok?(await m.json()).roles||[]:[];
 const role=s.uid===e.OWNER_ID&&roles.includes(e.OWNER_ROLE_ID)?'Owner':roles.includes(e.STAR_MOD_ROLE_ID)?'Star Mod':roles.includes(e.STAFF_ROLE_ID)?'Staff':'Member';
+if(p==='desktop/control')return role==='Owner'?await desktopControl(r,e,s.uid):json({error:'forbidden'},403);
 if(p==='me'&&r.method==='GET')return json({name:s.name,role,roleStatus:m?.ok||m?.status===404?'verified':'unavailable',consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
 if(role==='Member')return json({error:'Staff access required'},403);
 if(p==='script-access'||p.startsWith('script-access/'))return await scriptAccessApi(r,e,s.uid,role,base);
@@ -57,7 +59,7 @@ export default {
     }
     const path = url.pathname;
     if(path.startsWith('/raw/')||path.startsWith('/s/'))return rawScript(request,env);
-    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange']);
+    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange','/api/desktop/status']);
     const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');
     const desktopSession = /^Bearer [a-f0-9]{64}$/.test(request.headers.get('Authorization') || '') && (path === '/api/me' || path === '/api/logout' || path.startsWith('/api/admin/'));
     if (desktopRoutes.has(path) || desktopCallback || desktopSession) return desktop(request, env);
@@ -65,5 +67,6 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
 
 

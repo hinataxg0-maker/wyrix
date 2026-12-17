@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pages = {
-  Owner: ['Overview','Moderation','Tickets','Licenses','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
+  Owner: ['Overview','Moderation','Tickets','Licenses','Desktop Control','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
   'Star Mod': ['Overview','Moderation','Tickets','Giveaways','Audit logs','Library'],
   Staff: ['Tickets','Library'],
   Member: ['Library']
@@ -288,6 +288,38 @@ async function scriptLibrary(root,n){
   await refresh();
 }
 
+async function desktopControlPanel(root,number) {
+  const result=await api('/api/desktop/control');
+  if(number!==requestNumber)return;
+  const policy=result.policy, card=el('article'), title=el('h2','Desktop Control');
+  const status=el('strong',policy.mode.toUpperCase(),'desktop-mode '+policy.mode);
+  const description=el('p','Manage access to WYRIX Desktop. Changes are enforced by the license server.','muted');
+  const form=el('form'), mode=el('select'), message=el('input'), minimum=el('input');
+  for(const [value,label] of [['online','Online — allow valid licenses'],['maintenance','Maintenance — temporarily block desktop'],['stopped','Stopped — disable desktop']]){
+    const option=el('option',label);option.value=value;mode.append(option);
+  }
+  mode.value=policy.mode;message.value=policy.message||'';message.maxLength=240;message.placeholder='Maintenance notice';
+  minimum.value=policy.minVersion||'';minimum.placeholder='Optional · 0.7.0';minimum.pattern='[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}';
+  const field=(label,input)=>{const wrap=el('label',label);wrap.append(input);return wrap;};
+  const submit=el('button','Apply policy');submit.type='submit';
+  const notice=el('p','','muted');notice.setAttribute('role','status');
+  form.className='desktop-control-form';
+  form.append(field('Application status',mode),field('Client message',message),field('Minimum supported version',minimum),submit,notice);
+  card.append(title,status,description,form,el('p','Maintenance and stopped modes block clients without revoking their keys. Existing licensed clients revalidate periodically. The Discord bot and script licenses are unaffected.','muted'));
+  root.append(card);
+  const licensesCard=el('article');licensesCard.append(el('h2','Desktop licenses'),el('p','Create, revoke and review desktop keys in the existing license manager.','muted'),button('Manage keys',()=>show('Licenses')));root.append(licensesCard);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const next={mode:mode.value,message:message.value,minVersion:minimum.value.trim()};
+    if(!await wyrixDialog({title:'Apply Desktop policy?',message:'This may immediately block licensed desktop clients. Continue?',action:'Apply',danger:next.mode!=='online'}))return;
+    submit.disabled=true;
+    try{
+      await api('/api/desktop/control',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});
+      if(number===requestNumber)await show('Desktop Control');
+    }catch(error){notice.textContent=error.message;}
+    finally{submit.disabled=false;}
+  };
+}
 async function show(p) {
   if (!user || !pages[user.role].includes(p)) return;
   current = p; const n = ++requestNumber;
@@ -300,6 +332,7 @@ async function show(p) {
   const root = $('content'); root.replaceChildren();
   root.append(el('p','Loading…','muted'));
   try {
+    if (p === 'Desktop Control') { root.replaceChildren(); await desktopControlPanel(root,n); return; }
     if (p === 'Licenses') { root.replaceChildren(); await licenses(root,n); return; }
     if (p === 'Scripts') { root.replaceChildren(); await scriptsStudio(root,n); return; }
     if (p === 'Script access') { root.replaceChildren(); await accessStudio(root,n); return; }
@@ -352,7 +385,7 @@ async function init() {
     }
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
-    setInterval(() => { if (current && !['Licenses','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
+    setInterval(() => { if (current && !['Licenses','Desktop Control','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
   } catch (err) { if (err.status !== 401) $('status').textContent = err.message; }
 }
 $('logout').onclick = async () => {
@@ -360,3 +393,4 @@ $('logout').onclick = async () => {
   catch { await wyrixDialog({title:'Sign out failed',message:'Try again in a moment.',action:'OK',onlyOk:true}); }
 };
 init();
+

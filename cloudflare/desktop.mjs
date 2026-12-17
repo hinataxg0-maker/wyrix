@@ -1,3 +1,4 @@
+import {desktopStatus} from './desktop-control.mjs';
 const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
 const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -115,6 +116,7 @@ export async function desktop(r, e) {
     const u = new URL(r.url), p = u.pathname, origin = u.origin;
     if (u.protocol !== 'https:' || (e.BASE_URL && new URL(e.BASE_URL).origin !== origin)) return json({ error: 'origin' }, 403);
     if (r.headers.get('Origin') && r.headers.get('Origin') !== origin) return json({ error: 'origin' }, 403);
+    if (p === '/api/desktop/status' && r.method === 'GET') return json({desktop:await desktopStatus(r,e)});
     if (p === '/api/bot' && r.method === 'POST') return await bot(r, e);
     if (!e.CLIENT_ID || !e.CLIENT_SECRET) return json({ error: 'configuration' }, 503);
     if ((p === '/api/flow' || p === '/api/license/check') && r.method === 'POST' && await limited(r, e)) return json({ error: 'rate-limit' }, 429);
@@ -172,11 +174,11 @@ export async function desktop(r, e) {
     if (!session) return json({ error: 'unauthorized' }, 401);
     // No bot-based channel access: exchange only a user-approved native RPC OAuth code.
     if (p === '/api/desktop/rpc-config' && r.method === 'GET') {
-      if (!await active(e, session.user_id)) return json({error:'license-required'},403);
+      if (!(await desktopStatus(r,e)).enabled || !await active(e, session.user_id)) return json({error:'license-required'},403);
       return json({clientId:e.CLIENT_ID});
     }
     if (p === '/api/desktop/rpc-exchange' && r.method === 'POST') {
-      if (!await active(e, session.user_id)) return json({error:'license-required'},403);
+      if (!(await desktopStatus(r,e)).enabled || !await active(e, session.user_id)) return json({error:'license-required'},403);
       if (await limited(r,e)) return json({error:'rate-limit'},429);
       const {code}=await body(r);
       if(typeof code!=='string'||!/^[-A-Za-z0-9_]{8,512}$/.test(code))return json({error:'invalid-input'},400);
@@ -191,8 +193,10 @@ export async function desktop(r, e) {
     }
     if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p))return json({error:'upgrade-required'},410);
     if (p === '/api/me' && r.method === 'GET') {
-      const lic = await active(e, session.user_id);
-      return json({ id: session.user_id, ...unpackProfile(session.username), owner: session.user_id === e.OWNER_ID, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
+      const policy=await desktopStatus(r,e);
+      const lic = policy.enabled ? await active(e, session.user_id) : null;
+      const owner=session.user_id === e.OWNER_ID;
+      return json({ id: session.user_id, ...unpackProfile(session.username), owner, desktop:policy, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
     }
     if (p === '/api/logout' && r.method === 'POST') {
       await query(e, 'DELETE FROM wx_desktop_sessions WHERE token_hash=?', await hash(token)).run();
@@ -233,3 +237,4 @@ export async function webLicenses(r, e, actor) {
     return await bot(new Request(u.origin + '/api/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), e, actor);
   } catch { return json({ error: 'service-unavailable' }, 503); }
 }
+
