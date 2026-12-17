@@ -1,5 +1,6 @@
 import { desktop, webLicenses, syncCredential } from './desktop.mjs';
 import {scriptsApi,rawScript} from './scripts.mjs';
+import {scriptAccessApi} from './script-access.mjs';
 const json=(x,status=200)=>Response.json(x,{status,headers:{'Cache-Control':'no-store'}});
 const cookie=(n,v,t)=>`${n}=${v}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${t}`;
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
@@ -16,10 +17,16 @@ if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)re
 if(p==='sync'&&r.method==='POST'){const credential=await syncCredential(e);if(!credential||r.headers.get('Authorization')!=='Bearer '+credential)return json({error:'Unauthorized'},401);const raw=await r.text();if(raw.length>500000)return json({error:'Too large'},413);const data=JSON.parse(raw);await e.DB.prepare('INSERT INTO snapshot VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(JSON.stringify(data),Date.now()).run();return json({ok:true})}
 if(!c.wx_session)return json({error:'Sign in'},401);const sid=await hash(c.wx_session);const s=await e.DB.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').bind(sid,Date.now()).first();if(!s)return json({error:'Sign in'},401);
 if(p==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==base)return json({},403);await e.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run();return new Response(null,{status:204,headers:{'Set-Cookie':cookie('wx_session','',0)}})}
-const m=await discord(`/guilds/${e.GUILD_ID}/members/${s.uid}`,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN}});if(m.status===404)return json({},403);if(!m.ok)return json({},503);const roles=(await m.json()).roles||[];const role=s.uid===e.OWNER_ID&&roles.includes(e.OWNER_ROLE_ID)?'Owner':roles.includes(e.STAR_MOD_ROLE_ID)?'Star Mod':roles.includes(e.STAFF_ROLE_ID)?'Staff':null;if(!role)return json({},403);
+// Library access uses a verified Discord web session, not bot roles.
+if(p==='library'||p.startsWith('library/'))return await scriptAccessApi(r,e,s.uid,'Member',base);
+const m=await discord(`/guilds/${e.GUILD_ID}/members/${s.uid}`,{headers:{Authorization:'Bot '+e.DISCORD_TOKEN}}).catch(()=>null);
+const roles=m?.ok?(await m.json()).roles||[]:[];
+const role=s.uid===e.OWNER_ID&&roles.includes(e.OWNER_ROLE_ID)?'Owner':roles.includes(e.STAR_MOD_ROLE_ID)?'Star Mod':roles.includes(e.STAFF_ROLE_ID)?'Staff':'Member';
+if(p==='me'&&r.method==='GET')return json({name:s.name,role,roleStatus:m?.ok||m?.status===404?'verified':'unavailable',consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
+if(role==='Member')return json({error:'Staff access required'},403);
+if(p==='script-access'||p.startsWith('script-access/'))return await scriptAccessApi(r,e,s.uid,role,base);
 if(p==='scripts'||p.startsWith('scripts/'))return await scriptsApi(r,e,s.uid,role,base);
 if((p==='licenses'||/^licenses\/[a-f0-9]{32}$/.test(p))&&role==='Owner')return webLicenses(r,e,s.uid);
-if(p==='me'&&r.method==='GET')return json({name:s.name,role,consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
 if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();const d=a?JSON.parse(a.data):{};const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:role==='Star Mod'?['overview','tickets','giveaways','audit']:['tickets'];if(role==='Owner'){const logs=await e.DB.prepare('SELECT actor,action,target AS detail,created FROM wx_desktop_audit ORDER BY created DESC LIMIT 100').all();d.audit=[...(d.audit||[]),...logs.results.map(({created,...row})=>({...row,time:new Date(created).toISOString()}))].sort((x,y)=>Date.parse(y.time)-Date.parse(x.time)).slice(0,100)};return json({updated:a?.updated??null,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
 return json({},404);
 }catch{return json({error:'Service unavailable'},503)}}

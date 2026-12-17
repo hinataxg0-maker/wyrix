@@ -1,8 +1,9 @@
 const $ = id => document.getElementById(id);
 const pages = {
-  Owner: ['Overview','Moderation','Tickets','Licenses','Scripts','Giveaways','Audit logs','Settings'],
-  'Star Mod': ['Overview','Moderation','Tickets','Giveaways','Audit logs'],
-  Staff: ['Tickets']
+  Owner: ['Overview','Moderation','Tickets','Licenses','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
+  'Star Mod': ['Overview','Moderation','Tickets','Giveaways','Audit logs','Library'],
+  Staff: ['Tickets','Library'],
+  Member: ['Library']
 };
 let user, current, snapshot, updated, requestNumber = 0;
 const el = (tag, text, cls) => {
@@ -72,7 +73,7 @@ async function licenses(root, n) {
 }
 async function scriptsStudio(root, n) {
   const panel=el('article',undefined,'studio-panel');
-  panel.append(el('h2','Script Studio'),el('p','Create and version your Lua/Luau source. Only explicitly published versions are available through a public raw URL.','muted'));
+  panel.append(el('h2','Script Studio'),el('p','Upload, version and publish Lua/Luau source. Choose public or account-restricted access for each new project.','muted'));
   const form=el('form',undefined,'studio-form');
   const field=(label,input)=>{const wrap=el('label',label,'studio-field');wrap.append(input);return wrap;};
   const name=el('input');name.required=true;name.maxLength=80;name.placeholder='WYRIX Hub';
@@ -80,7 +81,8 @@ async function scriptsStudio(root, n) {
   const file=el('input');file.type='file';file.accept='.lua,.luau,text/plain';
   const source=el('textarea');source.required=true;source.rows=14;source.spellcheck=false;source.placeholder='-- Paste your Lua/Luau source here';
   const pack=el('input');pack.type='checkbox';
-  const toggle=el('label',undefined,'studio-check');toggle.append(pack,el('span','Obfuscate (reversible escaped source package)'));
+  const toggle=el('label',undefined,'studio-check');toggle.append(pack,el('span','Package source (reversible byte escaping)'));
+  const mode=el('select');for(const [value,label] of [['restricted','Restricted · licensed accounts only'],['public','Public · anyone with the link']]){const option=el('option',label);option.value=value;mode.append(option);}
   const submit=el('button','Save draft version');submit.type='submit';
   const notice=el('p','','notice');notice.hidden=true;notice.setAttribute('role','status');
   const report=t=>{notice.textContent=t;notice.hidden=false;};
@@ -88,9 +90,9 @@ async function scriptsStudio(root, n) {
   const sourceLabel=field('Source code',source);
   const size=el('small','0 bytes / 128 KiB');
   source.oninput=()=>{size.textContent=new TextEncoder().encode(source.value).length.toLocaleString()+' bytes / 128 KiB';};
-  name.oninput=()=>{if(!slug.value)slug.value=name.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);};
+  let slugEdited=false;slug.oninput=()=>{slugEdited=Boolean(slug.value);};name.oninput=()=>{if(!slugEdited)slug.value=name.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);};
   file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>128*1024)throw Error('Maximum file size is 128 KiB.');source.value=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());source.oninput();if(!name.value){name.value=f.name.replace(/\.(lua|luau)$/i,'');name.oninput();}}catch(e){report(e.message);}};
-  form.append(details,field('Upload Lua or Luau',file),sourceLabel,size,toggle,submit);
+  form.append(details,field('Access for new projects',mode),field('Upload Lua or Luau',file),sourceLabel,size,toggle,submit);
   panel.append(form,notice);root.append(panel);
   const projects=el('div',undefined,'studio-projects');root.append(projects);
   async function mutate(path,body){return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
@@ -101,29 +103,105 @@ async function scriptsStudio(root, n) {
     projects.replaceChildren(el('h2','Projects & versions'));
     if(!data.projects.length){projects.append(el('article','No scripts yet. Save your first draft.','muted'));return;}
     for(const project of data.projects){
-      const card=el('article');const head=el('div',undefined,'studio-project-head');head.append(el('h2',project.name),el('span',project.published_version?'Published':'Unpublished','studio-state'));card.append(head,el('p',project.slug,'muted'));
+      const card=el('article');const head=el('div',undefined,'studio-project-head');head.append(el('h2',project.name),el('span',(project.published_version?'Published':'Unpublished')+' · '+(project.mode==='restricted'?'Restricted':'Public'),'studio-state'));card.append(head,el('p',project.slug,'muted'));
       const versions=data.versions.filter(v=>v.slug===project.slug).sort((a,b)=>b.version-a.version);
-      if(project.published_version){
+      const manage=el('div',undefined,'studio-actions');manage.append(button('Manage access',()=>{location.hash=encodeURIComponent('Script access');}),button('Rename',async()=>{const value=prompt('New project name',project.name);if(!value)return;try{await mutate('/api/scripts/rename',{slug:project.slug,name:value});await refresh();}catch(e){report(e.message);}}));card.append(manage);
+      if(project.published_version&&project.mode!=='restricted'){
         const url=new URL('/raw/'+project.slug+'.lua',location.origin).href;
         const raw=el('input');raw.readOnly=true;raw.value=url;raw.setAttribute('aria-label','Public raw URL');
         const loader=el('textarea');loader.readOnly=true;loader.rows=5;loader.value=loadstring(url);loader.setAttribute('aria-label','WYRIX loadstring');
         const actions=el('div',undefined,'studio-actions');actions.append(button('Copy raw URL',()=>copy(url)),button('Copy loadstring',()=>copy(loader.value)),button('Unpublish',async()=>{if(!confirm('Unpublish this project? Its public raw URL will stop serving the script.'))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});report('Project unpublished.');await refresh();}catch(e){report(e.message);}}));
         card.append(field('Public raw URL',raw),field('WYRIX server-side loader',loader),el('p','For your own Roblox experience: HTTP requests and ServerScriptService.LoadStringEnabled must be enabled. Published code is publicly readable; escaped packaging is reversible.','muted'),actions);
       }
+      if(project.published_version&&project.mode==='restricted'){card.append(el('p','Available only to licensed accounts in Library. No public raw URL.','muted'),button('Unpublish',async()=>{if(!confirm('Unpublish this version?'))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});await refresh();}catch(e){report(e.message);}}));}
       for(const v of versions){
         const row=el('div',undefined,'studio-version');
         row.append(el('span','v'+v.version+' · '+(v.id===project.published_version?'Live':'Draft')+' · '+(v.obfuscated?'Escaped package':'Original')+' · '+new Date(v.created).toLocaleString()));
         const actions=el('div',undefined,'studio-actions');
-        actions.append(button('Edit as new version',async()=>{try{const d=await api('/api/scripts/source/'+v.id);if(n!==requestNumber)return;name.value=project.name;slug.value=project.slug;source.value=d.source;pack.checked=Boolean(d.obfuscated);source.oninput();source.focus();}catch(e){report(e.message);}}));
-        if(v.id!==project.published_version)actions.append(button('Publish',async()=>{if(!confirm('Publish this version at a public raw URL? Anyone with the URL can read the code.'))return;try{await mutate('/api/scripts/publish',{slug:project.slug,id:v.id});report('Version published.');await refresh();}catch(e){report(e.message);}}));
+        actions.append(button('Edit as new version',async()=>{try{const d=await api('/api/scripts/source/'+v.id);if(n!==requestNumber)return;name.value=project.name;slug.value=project.slug;slugEdited=true;source.value=d.source;mode.value=project.mode;pack.checked=Boolean(d.obfuscated);source.oninput();source.focus();}catch(e){report(e.message);}}));
+        if(v.id!==project.published_version)actions.append(button('Publish',async()=>{if(!confirm(project.mode==='restricted'?'Publish this version to licensed accounts?':'Publish this version at a public raw URL? Anyone with the URL can read the code.'))return;try{await mutate('/api/scripts/publish',{slug:project.slug,id:v.id});report('Version published.');await refresh();}catch(e){report(e.message);}}));
+        if(v.id!==project.published_version)actions.append(button('Delete draft',async()=>{if(!confirm('Permanently delete this draft version?'))return;try{await mutate('/api/scripts/delete-draft',{slug:project.slug,id:v.id});await refresh();}catch(e){report(e.message);}}));
         row.append(actions);card.append(row);
       }
       projects.append(card);
     }
   }
-  form.onsubmit=async event=>{event.preventDefault();submit.disabled=true;try{const bytes=new TextEncoder().encode(source.value).length;if(bytes>128*1024)throw Error('Maximum source size is 128 KiB.');await mutate('/api/scripts',{name:name.value,slug:slug.value,source:source.value,obfuscate:pack.checked});report('Draft saved. Publish a version when ready.');await refresh();}catch(e){report(e.message);}finally{submit.disabled=false;}};
+  form.onsubmit=async event=>{event.preventDefault();submit.disabled=true;try{const bytes=new TextEncoder().encode(source.value).length;if(bytes>128*1024)throw Error('Maximum source size is 128 KiB.');await mutate('/api/scripts',{name:name.value,slug:slug.value,source:source.value,obfuscate:pack.checked,mode:mode.value});report('Draft saved. Publish a version when ready.');await refresh();}catch(e){report(e.message);}finally{submit.disabled=false;}};
   await refresh();
 }
+const postJson=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const fieldOf=(label,input)=>{const wrap=el('label',label,'studio-field');wrap.append(input);return wrap;};
+const dateLabel=value=>value?new Date(value).toLocaleString():'Permanent';
+function makeInput(placeholder,type='text'){const node=el('input');node.placeholder=placeholder;node.type=type;return node;}
+function makeSelect(items){const select=el('select');for(const [value,label] of items){const opt=el('option',label);opt.value=value;select.append(opt);}return select;}
+function statusOf(k){return k.revoked?'Revoked':k.expires&&k.expires<=Date.now()?'Expired':k.claimed_by?'Active':'Unclaimed';}
+async function accessStudio(root,n){
+  const controls=el('article');controls.append(el('h2','Script access'),el('p','Manage access per project. Desktop licenses are separate. Restricted downloads require a redeemed key or an account grant.','muted'));
+  const project=makeSelect([]);const status=el('div',undefined,'notice');status.hidden=true;status.setAttribute('role','status');
+  const display=el('section');controls.append(fieldOf('Project',project),status);root.append(controls,display);
+  let data,busy=false,page=0,searchTerm="",revision=0;
+  const report=(message,code)=>{status.hidden=false;status.replaceChildren(el('p',message));if(code){const text=el('code',code,'license-key-code');status.append(text,button('Copy key',async()=>{try{await navigator.clipboard.writeText(code);}catch{}}));}};
+  async function refresh(){
+    const selected=project.value,rev=++revision;
+    const params=new URLSearchParams({slug:selected,page:String(page),search:searchTerm});
+    const next=await api('/api/script-access'+(selected?'?'+params:''));if(n!==requestNumber||rev!==revision)return;data=next;
+    project.replaceChildren();
+    for(const p of data.projects){const o=el('option',p.name+' · '+p.slug);o.value=p.slug;project.append(o);}
+    if(data.projects.some(p=>p.slug===selected))project.value=selected;
+    project.disabled=!data.projects.length;if(!selected&&project.value){await refresh();return;}render();
+  }
+  async function action(path,payload,message){
+    if(busy)return;busy=true;try{const result=await postJson(path,payload);if(n!==requestNumber)return;report(message,result.key);await refresh();}
+    catch(e){report(e.message);}finally{busy=false;}
+  }
+  function render(){
+    display.replaceChildren();const p=data.projects.find(x=>x.slug===project.value);
+    if(!p){display.append(el('article','No projects. Create a script in Script Studio.','muted'));return;}
+    const keys=data.keys.filter(k=>k.slug===p.slug),blocks=data.blocks.filter(b=>b.slug===p.slug);
+    const grid=el('div',undefined,'metrics');
+    for(const [title,count] of [['Active licenses',data.counts?.active??keys.filter(k=>statusOf(k)==='Active').length],['Unclaimed keys',data.counts?.unclaimed??keys.filter(k=>statusOf(k)==='Unclaimed').length],['Blocked accounts',data.counts?.blocked??blocks.length]]){const card=el('article');card.append(el('span',title),el('strong',count));grid.append(card);}display.append(grid);
+    const gate=el('article');gate.append(el('h2','Distribution'),el('p',p.mode==='public'?'Public: raw links are accessible to anyone. Account restrictions do not apply to public source.':'Restricted: the public raw link is disabled. Signed-in licensed accounts can download the current publication.','muted'));
+    const mode=makeSelect([['public','Public'],['restricted','Restricted']]);mode.value=p.mode;
+    gate.append(fieldOf('Access mode',mode),button('Save access mode',()=>{if(mode.value==='public'&&p.mode!=='public'&&!confirm('Make the current published source public?'))return;action('/api/script-access/mode',{slug:p.slug,mode:mode.value},'Access mode saved.');}));display.append(gate);
+    const issuance=el('article');issuance.append(el('h2','Create key or grant access'));
+    const form=el('form',undefined,'studio-form');const label=makeInput('e.g. Premium access');label.required=true;label.maxLength=80;
+    const duration=makeInput('0 = permanent','number');duration.min='0';duration.max='3650';duration.value='30';duration.required=true;
+    const target=makeInput('Optional Discord user ID');target.pattern='[0-9]{17,20}';target.maxLength=20;
+    const submit=el('button','Create key / grant');submit.type='submit';
+    const fields=el('div',undefined,'studio-fields');fields.append(fieldOf('License name',label),fieldOf('Duration in days (0 = permanent)',duration));
+    form.append(fields,fieldOf('Assign immediately to Discord account (optional)',target),submit);issuance.append(form,el('p','Unassigned keys can be redeemed once. Assigned access starts immediately; unassigned access starts at redemption.','muted'));display.append(issuance);
+    form.onsubmit=e=>{e.preventDefault();action('/api/script-access/keys',{slug:p.slug,label:label.value,days:Number(duration.value),userId:target.value.trim()},target.value.trim()?'Account access granted.':'Key created. Save it now; it is shown only once.');};
+    const listing=el('article');listing.append(el('h2','Keys & account grants'));const search=makeInput('Search label, account or status');search.value=searchTerm;search.setAttribute('aria-label','Search keys');listing.append(search);
+    const tableWrap=el('div',undefined,'scroll');listing.append(tableWrap);display.append(listing);
+    function renderKeys(){
+      const filter=search.value.trim().toLowerCase();const items=keys.filter(k=>[k.label,k.claimed_by,statusOf(k)].join(' ').toLowerCase().includes(filter));
+      tableWrap.replaceChildren();if(!items.length){tableWrap.append(el('p','No matching keys.','muted'));return;}
+      const table=el('table');const head=el('tr');for(const key of ['Label','Discord account','Status','Duration / expiry','Action'])head.append(el('th',key));table.append(head);
+      for(const k of items){const row=el('tr');for(const value of [k.label,k.claimed_by||'—',statusOf(k),k.claimed_by?dateLabel(k.expires):(k.days?k.days+' days':'Permanent')])row.append(el('td',value));const td=el('td');if(!k.revoked)td.append(button('Revoke',()=>{if(confirm('Revoke this key?'))action('/api/script-access/revoke',{slug:p.slug,id:k.id},'Key revoked.');}));row.append(td);table.append(row);}tableWrap.append(table);
+    }
+    const searchForm=el('form');searchForm.append(search);const searchButton=el('button','Search');searchButton.type='submit';searchForm.append(searchButton);listing.insertBefore(searchForm,tableWrap);searchForm.onsubmit=async e=>{e.preventDefault();searchTerm=search.value;page=0;try{await refresh();}catch(err){report(err.message);}};renderKeys();
+    const paging=el('div',undefined,'studio-actions');const prev=button('Previous',async()=>{page=Math.max(0,page-1);try{await refresh();}catch(e){report(e.message);}}),next=button('Next',async()=>{page++;try{await refresh();}catch(e){report(e.message);}});prev.disabled=page===0;next.disabled=(page+1)*50>=(data.total??keys.length);paging.append(prev,el('span','Page '+(page+1)+' · '+(data.total??keys.length)+' records','muted'),next);listing.append(paging);
+    const blocksCard=el('article');blocksCard.append(el('h2','Blocked accounts'),el('p','Blocking denies restricted downloads and new key redemption for this project, including existing grants.','muted'));
+    const bf=el('form');const id=makeInput('Discord user ID');id.required=true;id.pattern='[0-9]{17,20}';id.maxLength=20;const block=el('button','Block account');block.type='submit';bf.append(id,block);blocksCard.append(bf);
+    bf.onsubmit=e=>{e.preventDefault();action('/api/script-access/block',{slug:p.slug,userId:id.value.trim(),blocked:true},'Account blocked.');};
+    for(const b of blocks){const row=el('div',undefined,'studio-version');row.append(el('span',b.user_id+' · '+new Date(b.created).toLocaleString()),button('Unblock',()=>action('/api/script-access/block',{slug:p.slug,userId:b.user_id,blocked:false},'Account unblocked.')));blocksCard.append(row);}
+    display.append(blocksCard);
+    const activity=el('article');activity.append(el('h2','Recent project activity'));if(!data.events?.length)activity.append(el('p','No recent events.','muted'));for(const event of data.events||[]){const line=el('div',undefined,'studio-version');line.append(el('span',event.action+' · '+event.actor),el('span',new Date(event.created).toLocaleString(),'muted'));activity.append(line);}display.append(activity);
+  }
+  project.onchange=async()=>{status.hidden=true;page=0;searchTerm='';try{await refresh();}catch(e){report(e.message);}};await refresh();
+}
+async function scriptLibrary(root,n){
+  const redeem=el('article');redeem.append(el('h2','Redeem a script key'),el('p','Your access is linked to your signed-in Discord account.','muted'));const form=el('form');const code=makeInput('WX-S-XXXX…');code.required=true;code.maxLength=40;code.autocomplete='off';code.spellcheck=false;const submit=el('button','Redeem');submit.type='submit';form.append(code,submit);const notice=el('p','', 'notice');notice.hidden=true;notice.setAttribute('role','status');redeem.append(form,notice);root.append(redeem);
+  const list=el('section');root.append(list);
+  async function refresh(){
+    const data=await api('/api/library');if(n!==requestNumber)return;list.replaceChildren(el('h2','Published scripts'));if(!data.projects.length)list.append(el('article','No published scripts.','muted'));
+    for(const p of data.projects){const card=el('article');const header=el('div',undefined,'studio-project-head');header.append(el('h2',p.name),el('span',p.access?'Available':'License required','studio-state'));card.append(header,el('p',p.mode==='restricted'?'Account-restricted':'Public','muted'));if(p.access){const link=el('a','Download Lua source','button');link.href='/api/library/download/'+encodeURIComponent(p.slug);link.download=p.slug+'.lua';card.append(link);}list.append(card);}
+    const grants=el('article');grants.append(el('h2','My script licenses'));for(const k of data.licenses){const row=el('div',undefined,'studio-version');row.append(el('span',k.label+' · '+k.slug),el('span',(k.revoked?'Revoked':k.expires&&k.expires<=Date.now()?'Expired':'Active')+' · '+dateLabel(k.expires),'muted'));grants.append(row);}if(!data.licenses.length)grants.append(el('p','No keys linked yet.','muted'));list.append(grants);
+  }
+  form.onsubmit=async e=>{e.preventDefault();submit.disabled=true;try{await postJson('/api/library/redeem',{key:code.value});notice.textContent='Key redeemed. Access is now linked to your account.';code.value='';await refresh();}catch(e){notice.textContent=e.message;}finally{notice.hidden=false;submit.disabled=false;}};
+  await refresh();
+}
+
 async function show(p) {
   if (!user || !pages[user.role].includes(p)) return;
   current = p; const n = ++requestNumber;
@@ -137,6 +215,8 @@ async function show(p) {
   try {
     if (p === 'Licenses') { root.replaceChildren(); await licenses(root,n); return; }
     if (p === 'Scripts') { root.replaceChildren(); await scriptsStudio(root,n); return; }
+    if (p === 'Script access') { root.replaceChildren(); await accessStudio(root,n); return; }
+    if (p === 'Library') { root.replaceChildren(); await scriptLibrary(root,n); return; }
     const result = await api('/api/data');
     if (n !== requestNumber) return;
     snapshot = result.data; updated = result.updated;
@@ -150,7 +230,8 @@ async function show(p) {
     }
     if (p === 'Overview') {
       const grid = el('div',undefined,'metrics');
-      for (const [name, key] of [['Tickets','tickets'],['Scripts','scripts'],['Giveaways','giveaways']]) {
+      if(user.role==='Owner'){try{const remote=await api('/api/scripts');if(n!==requestNumber)return;const card=el('article');card.append(el('span','Published scripts'),el('strong',remote.projects.filter(p=>p.published_version).length));grid.append(card);}catch{}}
+      for (const [name, key] of [['Tickets','tickets'],['Giveaways','giveaways']]) {
         if (!Array.isArray(snapshot[key])) continue;
         const card = el('article'); card.append(el('span',name),el('strong',updated ? snapshot[key].length : '—')); grid.append(card);
       }
@@ -178,12 +259,13 @@ async function init() {
     if (!pages[user.role]) throw Error('Access denied.');
     $('login').hidden = true; $('workspace').hidden = false;
     $('profile').textContent = user.name; $('role').textContent = user.role + ' ACCESS';
+    if(user.roleStatus==='unavailable')$('profile').append(el('p','Discord roles unavailable. Staff features are locked.','muted'));
     for (const p of pages[user.role]) {
       const a = el('a',p); a.href = '#' + encodeURIComponent(p); $('nav').append(a);
     }
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
-    setInterval(() => { if (current && !['Licenses','Scripts'].includes(current) && !document.hidden) show(current); }, 60000);
+    setInterval(() => { if (current && !['Licenses','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
   } catch (err) { if (err.status !== 401) $('status').textContent = err.message; }
 }
 $('logout').onclick = async () => {
