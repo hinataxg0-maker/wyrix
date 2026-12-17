@@ -193,7 +193,7 @@ async function scriptsStudio(root, n) {
       const versions=data.versions.filter(v=>v.slug===project.slug).sort((a,b)=>b.version-a.version);
       const manage=el('div',undefined,'studio-actions');manage.append(button('Manage access',()=>{location.hash=encodeURIComponent('Script access');}),button('Rename',async()=>{const value=await wyrixDialog({title:'Rename project',message:'The published URL stays the same.',action:'Save',value:project.name});if(!value)return;try{await mutate('/api/scripts/rename',{slug:project.slug,name:value});await refresh();}catch(e){report(e.message);}}));card.append(manage);
       if(project.published_version&&project.mode!=='restricted'){
-        const url=new URL('/s/'+project.slug, user.rawOrigin||location.origin).href;
+        const url=new URL('/s/'+project.slug,'https://wyrix.netlify.app').href;
         const raw=el('input');raw.readOnly=true;raw.value=url;raw.setAttribute('aria-label','Public raw URL');
         const loader=el('textarea');loader.readOnly=true;loader.rows=5;loader.value=loadstring(url);loader.setAttribute('aria-label','WYRIX loadstring');
         const actions=el('div',undefined,'studio-actions');actions.append(button('Copy raw URL',()=>copy(url)),button('Copy loadstring',()=>copy(loader.value)),button('Unpublish',async()=>{if(!await askConfirm('Unpublish project','Its public raw URL will stop serving the script.','Unpublish',true))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});report('Project unpublished.');await refresh();}catch(e){report(e.message);}}));
