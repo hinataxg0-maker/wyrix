@@ -11,7 +11,7 @@ function setup(migrate=false){
  const db=new DatabaseSync(':memory:');db.exec('PRAGMA foreign_keys=ON');
  for(const name of ['0001_initial.sql','0002_desktop_licenses.sql','0003_script_studio.sql',...(migrate?['0004_script_access.sql']:[])])db.exec(readFileSync(new URL('./migrations/'+name,import.meta.url),'utf8'));
  const DB={prepare(sql){return {bind(...args){const stmt=db.prepare(sql);return {all:async()=>({results:stmt.all(...args)}),first:async()=>stmt.get(...args),run:async()=>stmt.run(...args)}}}},async batch(stmts){db.exec('BEGIN');try{for(const stmt of stmts)await stmt.run();db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}}};
- const env={DB,OWNER_ID:owner,BASE_URL:base,OWNER_ROLE_ID:'owner-role',GUILD_ID:'guild',DISCORD_TOKEN:'test-only'};
+ const env={DB,OWNER_ID:owner,BASE_URL:base,OWNER_ROLE_ID:'owner-role',GUILD_ID:'guild',DISCORD_TOKEN:'test-only',CLIENT_ID:'test-app',CLIENT_SECRET:'test-secret'};
  const scripts=(path,body)=>scriptsApi(request('/api/scripts'+path,body),env,owner,'Owner',base);
  const access=(path,body,user=owner,role='Owner',origin=base)=>scriptAccessApi(request('/api/script-access'+path,body,origin),env,user,role,base);
  const library=(path,body,user=alice,origin=base)=>scriptAccessApi(request('/api/library'+path,body,origin),env,user,'Member',base);
@@ -97,4 +97,25 @@ test('Worker routing: authenticated member library independent from Discord bot,
   assert.equal((await (await call('/api/me')).json()).roleStatus,'unavailable');
   assert.equal((await call('/api/library')).status,200);
  }finally{globalThis.fetch=orig;}
+});
+test('short public URL keeps old route, restricted source and license purposes isolated',async()=>{
+ const s=setup();const publicSlug='public-demo',privateSlug='private-demo';
+ await publish(s,publicSlug,'public');await publish(s,privateSlug,'restricted');
+ const req=path=>worker.fetch(request(path),s.env);
+ assert.equal(await (await req('/s/'+publicSlug)).text(),'return 42');
+ assert.equal(await (await req('/raw/'+publicSlug+'.lua')).text(),'return 42');
+ assert.equal((await req('/s/'+privateSlug)).status,404);
+ assert.equal((await req('/s/'+publicSlug+'.lua')).status,404);
+ const scriptKey=await (await s.access('/keys',{slug:privateSlug,label:'Script test',days:0})).json();
+ assert.equal((await worker.fetch(request('/api/license/check',{key:scriptKey.key}),s.env)).status,400);
+ // Desktop keys are not accepted in the script redemption endpoint.
+ const desktopKey='WYRIX-ABCD-EFGH-JKLM-NPQR-X7Y8';
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(desktopKey))).toString('hex');
+ s.db.prepare('INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)').run('a'.repeat(32),digest,'App test',0,Date.now());
+ assert.equal((await s.library('/redeem',{key:desktopKey})).status,400);
+ assert.equal((await s.library('/redeem',{key:scriptKey.key})).status,200);
+ assert.equal((await req('/s/'+privateSlug)).status,404);
+ await s.access('/mode',{slug:publicSlug,mode:'restricted'});
+ assert.equal((await req('/s/'+publicSlug)).status,404);
+ assert.equal((await req('/raw/'+publicSlug+'.lua')).status,404);
 });
