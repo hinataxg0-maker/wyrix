@@ -78,12 +78,21 @@ async function bot(r, e, trustedActor = null) {
   }
   if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
   if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
-  if (d.action === 'list') return json({ keys: (await query(e, 'SELECT id,label,days AS duration_days,created AS created_at,claimed_by,expires AS expires_at,revoked AS revoked_at FROM wx_desktop_licenses ORDER BY created DESC LIMIT 100').all()).results });
+  if (d.action === 'list' || d.action === 'create') {
+    await query(e, 'CREATE TABLE IF NOT EXISTS wx_desktop_license_hints (license_id TEXT PRIMARY KEY REFERENCES wx_desktop_licenses(id), suffix TEXT NOT NULL)').run();
+  }
+  if (d.action === 'list') {
+    const rows=(await query(e, 'SELECT l.id,l.label,l.days AS duration_days,l.created AS created_at,l.claimed_by,l.expires AS expires_at,l.revoked AS revoked_at,h.suffix AS key_suffix,(SELECT s.username FROM wx_desktop_sessions s WHERE s.user_id=l.claimed_by ORDER BY s.expires DESC LIMIT 1) AS account_profile FROM wx_desktop_licenses l LEFT JOIN wx_desktop_license_hints h ON h.license_id=l.id ORDER BY l.created DESC LIMIT 100').all()).results;
+    return json({ keys: rows.map(({account_profile,...row})=>({...row,account_name:account_profile?unpackProfile(account_profile).displayName:null})) });
+  }
   if (d.action === 'create') {
     const label = String(d.label || '').trim().slice(0, 80), days = Number(d.days);
     if (!label || !Number.isInteger(days) || days < 0 || days > 3650) return json({ error: 'invalid-input' }, 400);
     const id = random(16), key = generateKey();
-    await query(e, 'INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)', id, await hash(key), label, days, Date.now()).run();
+    await e.DB.batch([
+      query(e, 'INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created) VALUES(?,?,?,?,?)', id, await hash(key), label, days, Date.now()),
+      query(e, 'INSERT INTO wx_desktop_license_hints(license_id,suffix) VALUES(?,?)', id, key.slice(-4))
+    ]);
     await audit(e, actor, 'license.create', id);
     return json({ id, key }, 201);
   }

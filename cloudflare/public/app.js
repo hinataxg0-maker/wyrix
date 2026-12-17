@@ -34,40 +34,81 @@ function rows(root, items, empty = 'No records yet.') {
   }
 }
 async function licenses(root, n) {
-  const form = el('form');
-  const label = el('input'); label.placeholder = 'License name'; label.required = true; label.maxLength = 80;
-  const days = el('input'); days.type = 'number'; days.min = '0'; days.max = '3650'; days.value = '0'; days.required = true; days.title = 'Days, 0 for permanent';
-  const submit = el('button', 'Create key'); submit.type = 'submit';
-  const notice = el('div', '', 'notice'); notice.hidden = true; notice.setAttribute('role','status');
-  const list = el('section');
-  form.append(label, days, submit); root.append(form, el('p', 'Duration in days. Use 0 for permanent.', 'muted'), notice, list);
-  async function refresh() {
-    const data = await api('/api/licenses');
-    if (n !== requestNumber) return;
-    list.replaceChildren();
-    if (!data.keys.length) { list.append(el('p','No licenses yet.','muted')); return; }
-    for (const k of data.keys) {
-      const card = el('article');
-      card.append(el('b', k.label), el('p', k.id, 'muted'), el('p', k.revoked_at ? 'Revoked' : k.claimed_by ? 'Linked to ' + k.claimed_by : 'Available'));
-      if (!k.revoked_at) card.append(button('Revoke', async () => {
-        if (!confirm('Revoke this license? Access will stop.')) return;
-        try { await api('/api/licenses/' + k.id, { method:'DELETE' }); await refresh(); }
-        catch (e) { notice.hidden = false; notice.textContent = e.message; }
-      }));
-      list.append(card);
+  const wrap=el('section',undefined,'license-manager');
+  const stats=el('div',undefined,'license-metrics');
+  const create=el('section',undefined,'license-panel');
+  const intro=el('div',undefined,'license-panel-heading');
+  intro.append(el('h2','Create a license'),el('p','Generate a key for WYRIX Desktop.','muted'));
+  const form=el('form',undefined,'license-form');
+  const label=el('input');label.placeholder='e.g. Silver Access';label.required=true;label.maxLength=80;
+  const duration=makeSelect([['0','Permanent'],['7','7 days'],['30','30 days'],['90','90 days'],['365','1 year'],['custom','Custom duration']]);
+  const days=el('input');days.type='number';days.min='1';days.max='3650';days.value='30';days.required=true;days.disabled=true;
+  const custom=fieldOf('Custom days',days);custom.hidden=true;
+  duration.onchange=()=>{const visible=duration.value==='custom';custom.hidden=!visible;days.disabled=!visible;};
+  const submit=el('button','Generate key');submit.type='submit';
+  form.append(fieldOf('License name',label),fieldOf('Duration',duration),custom,submit);
+  const notice=el('div',undefined,'license-result');notice.hidden=true;notice.setAttribute('role','status');
+  create.append(intro,form,notice);
+  const panel=el('section',undefined,'license-panel license-list');
+  const heading=el('div',undefined,'license-panel-heading');const titles=el('div');titles.append(el('h2','License keys'),el('p','Manage access, expiration and linked accounts.','muted'));
+  const refreshButton=button('Refresh',()=>refresh().catch(err=>report(err.message)));refreshButton.className='license-secondary';heading.append(titles,refreshButton);
+  const toolbar=el('div',undefined,'license-toolbar');
+  const search=el('input');search.type='search';search.placeholder='Search name, Discord ID or key suffix';search.setAttribute('aria-label','Search licenses');
+  const tabs=el('div',undefined,'license-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Filter by status');
+  let records=[],filter='All',page=0;const size=12;
+  const state=k=>k.revoked_at?'Revoked':k.expires_at&&k.expires_at<=Date.now()?'Expired':k.claimed_by?'Active':'Available';
+  const time=value=>new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+  const statusOptions=['All','Active','Available','Expired','Revoked'];
+  const tabButtons={};
+  for(const status of statusOptions){const b=button(status,()=>{filter=status;page=0;render();});b.className='license-filter';tabButtons[status]=b;tabs.append(b);}
+  toolbar.append(search,tabs);
+  const scroll=el('div',undefined,'license-table-scroll');const footer=el('div',undefined,'license-footer');
+  panel.append(heading,toolbar,scroll,footer);
+  wrap.append(stats,create,panel);root.append(wrap);
+  function report(message){notice.hidden=false;notice.replaceChildren(el('p',message,'muted'));}
+  function render(){
+    stats.replaceChildren();
+    for(const [name,count] of [['Total shown',records.length],['Active',records.filter(k=>state(k)==='Active').length],['Available',records.filter(k=>state(k)==='Available').length],['Expired / revoked',records.filter(k=>['Expired','Revoked'].includes(state(k))).length]]){
+      const metric=el('div',undefined,'license-metric');metric.append(el('span',name),el('strong',count));stats.append(metric);
     }
+    for(const [key,b] of Object.entries(tabButtons)){b.classList.toggle('selected',filter===key);b.setAttribute('aria-pressed',String(filter===key));}
+    const q=search.value.trim().toLowerCase();
+    const filtered=records.filter(k=>(filter==='All'||state(k)===filter)&&[k.label,k.account_name,k.claimed_by,k.key_suffix].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const pages=Math.max(1,Math.ceil(filtered.length/size));page=Math.min(page,pages-1);
+    scroll.replaceChildren();footer.replaceChildren();
+    if(!filtered.length){scroll.append(el('p',records.length?'No matching licenses.':'No licenses yet. Generate your first key above.','license-empty'));return;}
+    const table=el('table',undefined,'license-table');const thead=el('thead');const head=el('tr');
+    for(const title of ['License / key','Status','Discord account','Validity','Created','Action']){const th=el('th',title);th.scope='col';head.append(th);}thead.append(head);table.append(thead);
+    const tbody=el('tbody');
+    for(const k of filtered.slice(page*size,(page+1)*size)){
+      const row=el('tr'),status=state(k),name=el('td');name.append(el('strong',k.label),el('code',k.key_suffix?'WYRIX-••••-••••-••••-••••-'+k.key_suffix:'WYRIX-••••','license-mask'));row.append(name);
+      const statusCell=el('td');statusCell.append(el('span',status,'license-status license-'+status.toLowerCase()));row.append(statusCell);
+      const account=el('td');if(k.claimed_by){account.append(el('strong',k.account_name||'Discord account'),el('small',k.claimed_by,'license-account-id'));}else account.append(el('span','Not linked','muted'));row.append(account);
+      const validity=el('td');validity.append(el('strong',k.duration_days===0?'Permanent':k.duration_days+' days'));if(k.expires_at)validity.append(el('small',(status==='Expired'?'Expired ':'Until ')+time(k.expires_at)));else if(k.duration_days>0)validity.append(el('small','Starts on redemption'));row.append(validity);
+      const created=el('td',time(k.created_at));row.append(created);
+      const actions=el('td');if(status!=='Revoked'){const revoke=button('Revoke',async()=>{if(!confirm('Revoke "'+k.label+'"? Access from this key will stop.'))return;revoke.disabled=true;try{await api('/api/licenses/'+k.id,{method:'DELETE'});await refresh();}catch(err){report(err.message);revoke.disabled=false;}});revoke.className='license-danger';actions.append(revoke);}else actions.append(el('span','—','muted'));row.append(actions);tbody.append(row);
+    }
+    table.append(tbody);scroll.append(table);
+    const range=el('span',(page*size+1)+'–'+Math.min((page+1)*size,filtered.length)+' of '+filtered.length+(records.length===100?' · latest 100 records':''));
+    const nav=el('div',undefined,'license-pagination');const prev=button('Previous',()=>{page--;render();}),next=button('Next',()=>{page++;render();});prev.disabled=page===0;next.disabled=page+1>=pages;prev.className=next.className='license-secondary';nav.append(prev,el('span',(page+1)+' / '+pages),next);footer.append(range,nav);
   }
-  form.onsubmit = async e => {
-    e.preventDefault(); submit.disabled = true;
-    try {
-      const result = await api('/api/licenses', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({label:label.value,days:Number(days.value)}) });
-      notice.hidden = false;
+  async function refresh(){refreshButton.disabled=true;try{const data=await api('/api/licenses');if(n!==requestNumber)return;records=data.keys;render();}finally{refreshButton.disabled=false;}}
+  search.oninput=()=>{page=0;render();};
+  form.onsubmit=async e=>{
+    e.preventDefault();submit.disabled=true;submit.textContent='Generating…';
+    try{
+      const result=await api('/api/licenses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label:label.value,days:Number(duration.value==='custom'?days.value:duration.value)})});
+      if(n!==requestNumber)return;
+      notice.hidden=false;
+      const meta=el('div',undefined,'license-result-title');meta.append(el('strong','Key generated'),el('span','Save it now — the full key is shown only once.','muted'));
       const code=el('code',result.key,'license-key-code');
-      const copy=button('Copy key',async()=>{try{await navigator.clipboard.writeText(result.key);copy.textContent='Copied';}catch{copy.textContent='Select and copy the key';}});
-      notice.replaceChildren(el('p','License created. Save this key now; it is shown once.','muted'),code,copy);
-      label.value = ''; await refresh();
-    } catch (err) { notice.hidden = false; notice.textContent = err.message; }
-    finally { submit.disabled = false; }
+      const copy=button('Copy key',async()=>{try{await navigator.clipboard.writeText(result.key);copy.textContent='Copied';}catch{copy.textContent='Select and copy';}});
+      const dismiss=button('Done',()=>{notice.hidden=true;notice.replaceChildren();});dismiss.className='license-secondary';
+      const resultRow=el('div',undefined,'license-result-row');resultRow.append(code,copy,dismiss);notice.replaceChildren(meta,resultRow);
+      label.value='';filter='All';search.value='';page=0;
+      await refresh().catch(()=>meta.append(el('span','List refresh failed. Your new key is still valid.','muted')));
+    }catch(err){if(n===requestNumber)report(err.message);}
+    finally{submit.disabled=false;submit.textContent='Generate key';}
   };
   await refresh();
 }
@@ -206,6 +247,7 @@ async function show(p) {
   if (!user || !pages[user.role].includes(p)) return;
   current = p; const n = ++requestNumber;
   $('heading').textContent = p; $('detail').textContent = 'Authorized workspace: ' + p;
+  document.querySelector('.hero').hidden = p === 'Licenses';
   for (const a of $('nav').querySelectorAll('a')) {
     a.classList.toggle('active', a.textContent === p);
     if (a.textContent === p) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
