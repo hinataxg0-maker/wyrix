@@ -17,6 +17,10 @@ export function generateKey(){
 const hex32 = /^[a-f0-9]{32}$/;
 const hex64 = /^[a-f0-9]{64}$/;
 const idPattern = /^\d{16,22}$/;
+// Keep existing desktop session schema compatible with older plain-name rows.
+function publicDiscordProfile(user){const username=String(user.username||'').slice(0,100),displayName=String(user.global_name||user.username||'').slice(0,100);const avatar=/^(?:a_)?[a-f0-9]{32}$/.test(user.avatar||'')?user.avatar:null;const discriminator=/^\d{1,4}$/.test(user.discriminator||'')?user.discriminator:'0';return {username,displayName,avatar,discriminator};}
+function packProfile(user){return 'wxprofile:v1:'+JSON.stringify(publicDiscordProfile(user));}
+function unpackProfile(value){if(typeof value==='string'&&value.startsWith('wxprofile:v1:'))try{const p=JSON.parse(value.slice(13));if(typeof p.username==='string')return {username:p.username,displayName:p.displayName||p.username,avatar:p.avatar||null,discriminator:p.discriminator||'0'};}catch{}return {username:String(value||''),displayName:String(value||''),avatar:null,discriminator:'0'};}
 const cookie = (value, age) => '__Host-wx-desktop=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + age;
 export async function syncCredential(e) {
   if (hex64.test(e.SYNC_SECRET || '')) return e.SYNC_SECRET;
@@ -142,7 +146,7 @@ export async function desktop(r, e) {
       if (!me.ok) return page('Não foi possível consultar sua conta.');
       const user = await me.json(), receipt = random();
       if (!idPattern.test(user.id || '')) return page('Conta inválida.');
-      await query(e, 'UPDATE wx_desktop_flows SET receipt_hash=?,user_id=?,username=? WHERE id=?', await hash(receipt), user.id, String(user.global_name || user.username).slice(0,100), flow.id).run();
+      await query(e, 'UPDATE wx_desktop_flows SET receipt_hash=?,user_id=?,username=? WHERE id=?', await hash(receipt), user.id, packProfile(user), flow.id).run();
       return redirect('http://127.0.0.1:'+flow.port+'/callback?receipt='+receipt, [cookie('', 0)]);
     }
     if (p === '/api/flow/poll' && r.method === 'POST') {
@@ -172,13 +176,14 @@ export async function desktop(r, e) {
       const grant=await result.json(),scopes=String(grant.scope||'').split(/\s+/);
       if(!grant.access_token||!scopes.includes('identify')||!scopes.includes('rpc')||!scopes.includes('messages.read'))return json({error:'rpc-denied'},403);
       const me=await fetch('https://discord.com/api/v10/users/@me',{headers:{Authorization:'Bearer '+grant.access_token},signal:AbortSignal.timeout(10000)});
-      if(!me.ok||(await me.json()).id!==session.user_id)return json({error:'account-mismatch'},403);
-      return json({accessToken:grant.access_token});
+      if(!me.ok)return json({error:'account-mismatch'},403);const profile=await me.json();if(profile.id!==session.user_id)return json({error:'account-mismatch'},403);
+      if(profile.username)await query(e,'UPDATE wx_desktop_sessions SET username=? WHERE token_hash=?',packProfile(profile),await hash(token)).run();
+      return json({accessToken:grant.access_token,expiresIn:Math.min(Number(grant.expires_in)||3600,604800)});
     }
     if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p))return json({error:'upgrade-required'},410);
     if (p === '/api/me' && r.method === 'GET') {
       const lic = await active(e, session.user_id);
-      return json({ id: session.user_id, username: session.username, owner: session.user_id === e.OWNER_ID, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
+      return json({ id: session.user_id, ...unpackProfile(session.username), owner: session.user_id === e.OWNER_ID, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
     }
     if (p === '/api/logout' && r.method === 'POST') {
       await query(e, 'DELETE FROM wx_desktop_sessions WHERE token_hash=?', await hash(token)).run();

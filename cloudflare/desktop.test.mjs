@@ -35,7 +35,7 @@ const start = await call('/oauth/start?flow='+flow.id);
 const state = new URL(start.headers.get('Location')).searchParams.get('state');
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async url => String(url).includes('/oauth2/token')
-  ? Response.json({access_token:'test',scope:'identify rpc messages.read'}) : Response.json({id:env.OWNER_ID,username:'test'});
+  ? Response.json({access_token:'test',scope:'identify rpc messages.read'}) : Response.json({id:env.OWNER_ID,username:'test',global_name:'Test Display',avatar:'a'.repeat(32),discriminator:'0'});
 try {
   const callback = await call('/api/callback?code=test&state='+state,'GET',null,{Cookie:'__Host-wx-desktop='+state});
   const receipt = new URL(callback.headers.get('Location')).searchParams.get('receipt');
@@ -53,7 +53,7 @@ try {
   globalThis.fetch=async url=>String(url).includes('/oauth2/token')?Response.json({access_token:'test',scope:'identify'}):Response.json({id:env.OWNER_ID});
   assert.equal((await call('/api/desktop/rpc-exchange','POST',{code:'test-code'},sessionAuth)).status,403);
   const me = await (await call('/api/me','GET',null,sessionAuth)).json();
-  assert.equal(me.license.id,id);
+  assert.equal(me.license.id,id);assert.equal(me.username,'test');assert.equal(me.displayName,'Test Display');assert.equal(me.avatar,'a'.repeat(32));
   assert.equal((await webLicenses(request('/api/licenses','POST',{label:'X',days:0}),env,env.OWNER_ID)).status,403);
   assert.equal((await webLicenses(request('/api/licenses/'+id,'DELETE',null,{Origin:origin}),env,env.OWNER_ID)).status,200);
   assert.equal((await (await call('/api/me','GET',null,sessionAuth)).json()).license,null);
