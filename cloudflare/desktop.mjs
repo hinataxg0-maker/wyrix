@@ -70,6 +70,23 @@ async function keyFailure(e,user,value){
  if(row.claimed_by&&row.claimed_by!==user)return 'key-already-linked';
  return 'invalid-key';
 }
+// Temporary owner-only bridge for legacy permanent SQLite licenses. Never transfer plaintext keys.
+// Existing cloud assignments and revocations are not overwritten or reopened.
+export async function importLegacyLicense(e,actor,d){
+ if(!hex64.test(d.keyHash||'')||typeof d.label!=='string'||typeof d.revoked!=='boolean'||!(d.claimedBy===null||idPattern.test(d.claimedBy||'')))return json({error:'invalid-input'},400);
+ const label=d.label.trim().slice(0,80)||'Legacy desktop license',now=Date.now(),id=random(16);
+ const row=await query(e,`INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created,claimed_by,expires,revoked)
+ VALUES(?,?,?,0,?,?,NULL,?)
+ ON CONFLICT(key_hash) DO UPDATE SET
+ claimed_by=COALESCE(wx_desktop_licenses.claimed_by,excluded.claimed_by),
+ expires=CASE WHEN wx_desktop_licenses.claimed_by IS NULL AND excluded.claimed_by IS NOT NULL AND wx_desktop_licenses.days>0 THEN ?+wx_desktop_licenses.days*86400000 ELSE wx_desktop_licenses.expires END,
+ revoked=COALESCE(wx_desktop_licenses.revoked,excluded.revoked)
+ WHERE wx_desktop_licenses.claimed_by IS NULL OR excluded.claimed_by IS NULL OR wx_desktop_licenses.claimed_by=excluded.claimed_by
+ RETURNING id,claimed_by,revoked`,id,d.keyHash,label,now,d.claimedBy,d.revoked?now:null,now).first();
+ if(!row)return json({error:'claim-conflict'},409);
+ await audit(e,actor,'license.legacy-import',row.id);
+ return json({ok:true,claimed:!!row.claimed_by,revoked:row.revoked!==null});
+}
 async function limited(r, e) {
   const minute = Math.floor(Date.now() / 60000);
   const id = await hash((e.SYNC_SECRET || e.CLIENT_SECRET) + '|' + (r.headers.get('CF-Connecting-IP') || 'local'));
@@ -111,6 +128,7 @@ async function bot(r, e, trustedActor = null) {
     return json({ok:true});
   }
   if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+  if(d.action==='legacy-import')return trustedActor?json({error:'forbidden'},403):await importLegacyLicense(e,actor,d);
   if(d.action==='hwid-list')return json({requests:await listResets(e,actor)});
   if(['hwid-reset','hwid-dismiss'].includes(d.action)){
     const target=String(d.userId||'');
