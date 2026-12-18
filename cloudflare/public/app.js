@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const pages = {
-  Owner: ['Overview','Server','Moderation','Tickets','Licenses','Desktop Control','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
+  Owner: ['Overview','Server','Moderation','Tickets','Licenses','Database','Desktop Control','Releases','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
   'Server Owner': ['Overview','Server','Moderation','Tickets','Giveaways','Audit logs','Library'],
   'Star Mod': ['Overview','Server','Moderation','Tickets','Giveaways','Audit logs','Library'],
   Staff: ['Server','Tickets','Library'],
@@ -158,63 +158,47 @@ async function licenses(root, n) {
   };
   await refresh();
 }
-async function scriptsStudio(root, n) {
-  const panel=el('article',undefined,'studio-panel');
-  panel.append(el('h2','Script Studio'),el('p','Upload, version and publish Lua/Luau source. Choose public or account-restricted access for each new project.','muted'));
-  const form=el('form',undefined,'studio-form');
-  const field=(label,input)=>{const wrap=el('label',label,'studio-field');wrap.append(input);return wrap;};
-  const name=el('input');name.required=true;name.maxLength=80;name.placeholder='WYRIX Hub';
-  const slug=el('input');slug.required=true;slug.maxLength=64;slug.pattern='[a-z0-9][a-z0-9-]{2,63}';slug.placeholder='wyrix-hub';
-  const file=el('input');file.type='file';file.accept='.lua,.luau,text/plain';
-  const source=el('textarea');source.required=true;source.rows=14;source.spellcheck=false;source.placeholder='-- Paste your Lua/Luau source here';
-  const pack=el('input');pack.type='checkbox';
-  const toggle=el('label',undefined,'studio-check');toggle.append(pack,el('span','Package source (reversible byte escaping)'));
-  const mode=el('select');for(const [value,label] of [['restricted','Restricted · licensed accounts only'],['public','Public · anyone with the link']]){const option=el('option',label);option.value=value;mode.append(option);}
-  const submit=el('button','Save draft version');submit.type='submit';
-  const notice=el('p','','notice');notice.hidden=true;notice.setAttribute('role','status');
-  const report=t=>{notice.textContent=t;notice.hidden=false;};
-  const details=el('div',undefined,'studio-fields');details.append(field('Project name',name),field('URL slug',slug));
-  const sourceLabel=field('Source code',source);
-  const size=el('small','0 bytes / 128 KiB');
-  source.oninput=()=>{size.textContent=new TextEncoder().encode(source.value).length.toLocaleString()+' bytes / 128 KiB';};
-  let slugEdited=false;slug.oninput=()=>{slugEdited=Boolean(slug.value);};name.oninput=()=>{if(!slugEdited)slug.value=name.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);};
-  file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>128*1024)throw Error('Maximum file size is 128 KiB.');source.value=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());source.oninput();if(!name.value){name.value=f.name.replace(/\.(lua|luau)$/i,'');name.oninput();}}catch(e){report(e.message);}};
-  form.append(details,field('Access for new projects',mode),field('Upload Lua or Luau',file),sourceLabel,size,toggle,submit);
-  panel.append(form,notice);root.append(panel);
-  const projects=el('div',undefined,'studio-projects');root.append(projects);
-  async function mutate(path,body){return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
-  async function copy(value){try{await navigator.clipboard.writeText(value);report('Copied to clipboard.');}catch{report('Clipboard unavailable. Select and copy the text manually.');}}
-  function loadstring(url){return '-- WYRIX\nreturn assert(loadstring(game:GetService("HttpService"):GetAsync('+JSON.stringify(url)+')))()';}
-  async function refresh(){
-    const data=await api('/api/scripts');if(n!==requestNumber)return;
-    projects.replaceChildren(el('h2','Projects & versions'));
-    if(!data.projects.length){projects.append(el('article','No scripts yet. Save your first draft.','muted'));return;}
-    for(const project of data.projects){
-      const card=el('article');const head=el('div',undefined,'studio-project-head');head.append(el('h2',project.name),el('span',(project.published_version?'Published':'Unpublished')+' · '+(project.mode==='restricted'?'Restricted':'Public'),'studio-state'));card.append(head,el('p',project.slug,'muted'));
-      const versions=data.versions.filter(v=>v.slug===project.slug).sort((a,b)=>b.version-a.version);
-      const manage=el('div',undefined,'studio-actions');manage.append(button('Manage access',()=>{location.hash=encodeURIComponent('Script access');}),button('Rename',async()=>{const value=await wyrixDialog({title:'Rename project',message:'The published URL stays the same.',action:'Save',value:project.name});if(!value)return;try{await mutate('/api/scripts/rename',{slug:project.slug,name:value});await refresh();}catch(e){report(e.message);}}));card.append(manage);
-      if(project.published_version&&project.mode!=='restricted'){
-        const url=new URL('/s/'+project.slug,'https://wyrix.netlify.app').href;
-        const raw=el('input');raw.readOnly=true;raw.value=url;raw.setAttribute('aria-label','Public raw URL');
-        const loader=el('textarea');loader.readOnly=true;loader.rows=5;loader.value=loadstring(url);loader.setAttribute('aria-label','WYRIX loadstring');
-        const actions=el('div',undefined,'studio-actions');actions.append(button('Copy raw URL',()=>copy(url)),button('Copy loadstring',()=>copy(loader.value)),button('Unpublish',async()=>{if(!await askConfirm('Unpublish project','Its public raw URL will stop serving the script.','Unpublish',true))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});report('Project unpublished.');await refresh();}catch(e){report(e.message);}}));
-        card.append(field('Public raw URL',raw),field('WYRIX server-side loader',loader),el('p','For your own Roblox experience: HTTP requests and ServerScriptService.LoadStringEnabled must be enabled. Published code is publicly readable; escaped packaging is reversible.','muted'),actions);
-      }
-      if(project.published_version&&project.mode==='restricted'){card.append(el('p','Available only to licensed accounts in Library. No public raw URL.','muted'),button('Unpublish',async()=>{if(!await askConfirm('Unpublish version','This version will no longer be available for download.','Unpublish',true))return;try{await mutate('/api/scripts/unpublish',{slug:project.slug});await refresh();}catch(e){report(e.message);}}));}
-      for(const v of versions){
-        const row=el('div',undefined,'studio-version');
-        row.append(el('span','v'+v.version+' · '+(v.id===project.published_version?'Live':'Draft')+' · '+(v.obfuscated?'Escaped package':'Original')+' · '+new Date(v.created).toLocaleString()));
-        const actions=el('div',undefined,'studio-actions');
-        actions.append(button('Edit as new version',async()=>{try{const d=await api('/api/scripts/source/'+v.id);if(n!==requestNumber)return;name.value=project.name;slug.value=project.slug;slugEdited=true;source.value=d.source;mode.value=project.mode;pack.checked=Boolean(d.obfuscated);source.oninput();source.focus();}catch(e){report(e.message);}}));
-        if(v.id!==project.published_version)actions.append(button('Publish',async()=>{if(!await askConfirm('Publish version',project.mode==='restricted'?'Publish this version to licensed accounts?':'Anyone with the public URL can read the code.','Publish'))return;try{await mutate('/api/scripts/publish',{slug:project.slug,id:v.id});report('Version published.');await refresh();}catch(e){report(e.message);}}));
-        if(v.id!==project.published_version)actions.append(button('Delete draft',async()=>{if(!await askConfirm('Delete draft','This draft version will be deleted permanently.','Delete',true))return;try{await mutate('/api/scripts/delete-draft',{slug:project.slug,id:v.id});await refresh();}catch(e){report(e.message);}}));
-        row.append(actions);card.append(row);
-      }
-      projects.append(card);
-    }
-  }
-  form.onsubmit=async event=>{event.preventDefault();submit.disabled=true;try{const bytes=new TextEncoder().encode(source.value).length;if(bytes>128*1024)throw Error('Maximum source size is 128 KiB.');await mutate('/api/scripts',{name:name.value,slug:slug.value,source:source.value,obfuscate:pack.checked,mode:mode.value});report('Draft saved. Publish a version when ready.');await refresh();}catch(e){report(e.message);}finally{submit.disabled=false;}};
-  await refresh();
+async function scriptsStudio(root,n){
+ const wrap=el('section',undefined,'studio-workspace'),summary=el('div',undefined,'owner-metrics studio-metrics'),layout=el('div',undefined,'studio-layout'),sidebar=el('article',undefined,'owner-panel studio-sidebar'),workspace=el('article',undefined,'owner-panel studio-editor');layout.append(sidebar,workspace);wrap.append(summary,layout);root.append(wrap);
+ const search=makeInput('Find project','search'),projectList=el('div',undefined,'studio-project-list'),sideTop=el('div',undefined,'owner-panel-header');sideTop.append(el('h2','Projects'),actionButton('+ New',()=>newProject()));sidebar.append(sideTop,search,projectList);
+ const title=el('div',undefined,'owner-panel-header'),titleText=el('div'),heading=el('h2','New project'),subtitle=el('p','Private draft','muted');titleText.append(heading,subtitle);const state=el('span','DRAFT','owner-chip');title.append(titleText,state);
+ const tabs=el('div',undefined,'studio-tabbar'),body=el('div',undefined,'studio-tabcontent'),notice=el('p','','owner-notice');notice.setAttribute('role','status');workspace.append(title,tabs,body,notice);
+ let data={projects:[],versions:[]},selected='',tab='Source',dirty=false,selectedVersion=null,loading=false;
+ const name=makeInput('Project name'),slug=makeInput('project-slug'),access=makeSelect([['restricted','Restricted · licensed accounts'],['public','Public raw source']]),source=el('textarea'),file=el('input'),pack=el('input');name.required=slug.required=true;name.maxLength=80;slug.maxLength=64;slug.pattern='[a-z0-9][a-z0-9-]{2,63}';source.rows=18;source.spellcheck=false;source.placeholder='-- Your Lua/Luau source';source.className='studio-code';file.type='file';file.accept='.lua,.luau,text/plain';pack.type='checkbox';
+ const count=el('span','0 bytes','muted');const alive=()=>n===requestNumber;const report=t=>{notice.textContent=t};
+ const markDirty=()=>{dirty=true;updateCount()},updateCount=()=>{count.textContent=new TextEncoder().encode(source.value).length.toLocaleString()+' / 131,072 bytes'};
+ const current=()=>data.projects.find(p=>p.slug===selected),versions=()=>data.versions.filter(v=>v.slug===selected).sort((a,b)=>b.version-a.version);
+ function header(){const p=current();heading.textContent=p?p.name:'New project';subtitle.textContent=p?p.slug:'Private draft';state.textContent=p?.published_version?'PUBLISHED':'DRAFT';state.className='owner-chip '+(p?.published_version?'live':'');summary.replaceChildren(dashMetric('Projects',data.projects.length),dashMetric('Published',data.projects.filter(x=>x.published_version).length),dashMetric('Restricted',data.projects.filter(x=>x.mode==='restricted').length),dashMetric('Versions',data.versions.length));}
+ function renderList(){projectList.replaceChildren();const q=search.value.trim().toLowerCase();for(const p of data.projects.filter(p=>(p.name+' '+p.slug).toLowerCase().includes(q))){const b=el('button',undefined,'studio-project-select'+(selected===p.slug?' selected':''));b.type='button';b.append(el('strong',p.name),el('small',(p.published_version?'Published':'Draft')+' · '+p.mode,'muted'));b.onclick=()=>select(p);projectList.append(b)}if(!projectList.childElementCount)projectList.append(el('p','No matching projects.','muted'));}
+ async function discard(){return !dirty||await askConfirm('Discard unsaved edits?','Changes not saved as a draft will be lost.','Discard',true)}
+ async function newProject(){if(!await discard())return;selected='';selectedVersion=null;name.value='';slug.value='';slug.disabled=false;access.value='restricted';access.disabled=false;source.value='';file.value='';pack.checked=false;dirty=false;tab='Source';header();renderList();render();}
+ async function select(p){if(!await discard())return;selected=p.slug;name.value=p.name;slug.value=p.slug;slug.disabled=true;access.value=p.mode;access.disabled=true;selectedVersion=null;source.value='';file.value='';dirty=false;tab='Source';header();renderList();render();const v=versions()[0];if(v)await edit(v);}
+ async function edit(v){if(!alive())return;try{const d=await api('/api/scripts/source/'+v.id);if(!alive()||v.slug!==selected)return;source.value=d.source;pack.checked=Boolean(d.obfuscated);selectedVersion=v;dirty=false;tab='Source';render();}catch(e){report(e.message)}}
+ async function copy(value){try{await navigator.clipboard.writeText(value);report('Copied.')}catch{report('Clipboard unavailable. Select and copy manually.')}}
+ function fileDownload(value,name){const link=el('a');link.href=URL.createObjectURL(new Blob([value],{type:'text/plain'}));link.download=name;document.body.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);link.remove();}
+ function previewPackage(value){const bytes=new TextEncoder().encode(value),parts=[];for(let i=0;i<bytes.length;i+=512)parts.push('"'+Array.from(bytes.slice(i,i+512),b=>'\\'+String(b).padStart(3,'0')).join('')+'"');return '-- WYRIX | Escaped source package (reversible)\nlocal source = table.concat({\n'+parts.join(',\n')+'\n})\nlocal fn, err = loadstring(source)\nassert(fn, err)\nreturn fn()\n';}
+ function render(){header();tabs.replaceChildren();for(const t of ['Source','Packaging','Loadstring','Versions']){const b=button(t,()=>{tab=t;render()});b.className='studio-tab'+(t===tab?' selected':'');tabs.append(b)}body.replaceChildren();const p=current();
+ if(tab==='Source'){
+  const form=el('form',undefined,'studio-form editor-form'),fields=el('div',undefined,'studio-fields');fields.append(fieldOf('Project name',name),fieldOf('Stable URL slug',slug));const upload=el('div',undefined,'studio-upload');upload.append(fieldOf('Import Lua / Luau',file),el('span',selectedVersion?'Editing from v'+selectedVersion.version:'New draft','muted'));const foot=el('div',undefined,'owner-footer');updateCount();const save=el('button','Save draft');save.type='submit';foot.append(count,save);form.append(fields,fieldOf('Distribution',access),upload,fieldOf('Source editor',source),foot);body.append(form);if(p)body.append(actionButton('Rename project',async()=>{const v=await wyrixDialog({title:'Rename project',message:'The public URL stays unchanged.',action:'Save',value:p.name});if(v)try{await postJson('/api/scripts/rename',{slug:p.slug,name:v});await refresh();name.value=v;report('Renamed.')}catch(e){report(e.message)}}),actionButton('Manage script access',()=>location.hash=encodeURIComponent('Script access')));
+  form.onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;save.disabled=true;try{if(!source.value.trim()||new TextEncoder().encode(source.value).length>131072)throw Error('Enter valid source up to 128 KiB.');const result=await postJson('/api/scripts',{name:name.value,slug:slug.value,source:source.value,mode:access.value,obfuscate:pack.checked});selected=result.slug;slug.disabled=access.disabled=true;dirty=false;await refresh();selectedVersion=versions().find(x=>x.id===result.id);report('Draft saved. Use Versions to publish.');tab='Versions';render();}catch(err){report(err.message)}finally{loading=false;save.disabled=false}};
+ }
+ if(tab==='Packaging'){
+  const card=el('div',undefined,'studio-setting');const check=el('label',undefined,'studio-check');check.append(pack,el('span','Use reversible byte-escaped package'));card.append(el('h3','Source packaging'),el('p','Preserves original Lua/Luau bytes. This is reversible encoding, not encryption or secure access control. Restricted publication protects access at the server.','muted'),check);body.append(card);pack.onchange=()=>{markDirty();render()};
+  const result=pack.checked?previewPackage(source.value):source.value,preview=el('textarea');preview.className='studio-code';preview.rows=13;preview.readOnly=true;preview.value=result;const tools=el('div',undefined,'owner-actions');tools.append(actionButton('Copy output',()=>copy(result)),actionButton('Download .lua',()=>fileDownload(result,(slug.value||'wyrix')+(pack.checked?'-packed':'')+'.lua')),actionButton('Return to editor',()=>{tab='Source';render()}));body.append(el('div',new TextEncoder().encode(source.value).length.toLocaleString()+' source bytes · '+new TextEncoder().encode(result).length.toLocaleString()+' output bytes','muted'),preview,tools);
+ }
+ if(tab==='Loadstring'){
+  if(!p?.published_version){body.append(el('h3','Publish a version first'),el('p','A loader is available after public publication.','muted'),actionButton('View versions',()=>{tab='Versions';render()}));return;}
+  if(p.mode==='restricted'){body.append(el('h3','Account-restricted distribution'),el('p','No public loader or raw URL is issued. Your authorized customers obtain the source in Library. This prevents keys or authentication tokens from appearing in code.','muted'),actionButton('Manage access',()=>location.hash=encodeURIComponent('Script access')));return;}
+  const url=new URL('/s/'+p.slug,location.origin).href,raw=el('input');raw.value=url;raw.readOnly=true;const loader=el('textarea');loader.rows=10;loader.className='studio-code';loader.readOnly=true;loader.value='-- WYRIX | '+p.slug+'\n-- For your own Roblox server experience\nlocal HttpService = game:GetService("HttpService")\nlocal ok, source = pcall(HttpService.GetAsync, HttpService, '+JSON.stringify(url)+')\nassert(ok, "WYRIX: source unavailable")\nlocal chunk, err = loadstring(source)\nassert(chunk, err)\nreturn chunk()';const controls=el('div',undefined,'owner-actions');controls.append(actionButton('Copy raw URL',()=>copy(url)),actionButton('Copy loadstring',()=>copy(loader.value)),actionButton('Download loader',()=>fileDownload(loader.value,p.slug+'-loader.lua')));body.append(fieldOf('Public raw URL',raw),fieldOf('Server-side loader',loader),controls,el('p','For experiences you own: enable HTTP requests and ServerScriptService.LoadStringEnabled. The public address serves the currently published version and can be read by anyone. Review code before running it.','muted'));return;
+ }
+ if(tab==='Versions'){
+  const items=versions();if(!p||!items.length){body.append(el('p','Save a draft to start version history.','muted'));return}
+  const table=ownerTable(['Version','Package','Created','Status','Actions']);for(const v of items){const live=v.id===p.published_version,row=el('tr'),status=el('td');status.append(el('span',live?'LIVE':'DRAFT','owner-chip '+(live?'live':'')));const actions=el('td');actions.className='studio-version-actions';actions.append(actionButton('Edit',async()=>{if(await discard())edit(v)}));if(!live)actions.append(actionButton('Publish',async()=>{if(!await askConfirm('Publish v'+v.version,p.mode==='restricted'?'Publish for licensed accounts?':'Public source will be readable by anyone with the link.','Publish'))return;try{await postJson('/api/scripts/publish',{slug:p.slug,id:v.id});await refresh();render();report('Version published.')}catch(e){report(e.message)}}),actionButton('Delete draft',async()=>{if(!await askConfirm('Delete draft','Permanently delete this unpublished version?','Delete',true))return;try{await postJson('/api/scripts/delete-draft',{slug:p.slug,id:v.id});await refresh();render()}catch(e){report(e.message)}},true));row.append(el('td','v'+v.version),el('td',v.obfuscated?'Escaped':'Original'),el('td',fmtTime(v.created)),status,actions);table.body.append(row)}body.append(table.scroll);
+  if(p.published_version)body.append(actionButton('Unpublish',async()=>{if(await askConfirm('Unpublish project','Stop delivering this publication. Existing drafts remain.','Unpublish',true))try{await postJson('/api/scripts/unpublish',{slug:p.slug});await refresh();render()}catch(e){report(e.message)}},true));
+ }
+ }
+ async function refresh(){data=await api('/api/scripts');if(!alive())return;header();renderList();}
+ source.oninput=markDirty;name.oninput=()=>{if(!selected)slug.value=name.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,64);markDirty()};slug.oninput=markDirty;access.onchange=markDirty;search.oninput=renderList;file.onchange=async()=>{try{const f=file.files[0];if(!f)return;if(f.size>131072)throw Error('Maximum 128 KiB');source.value=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());if(!name.value){name.value=f.name.replace(/\.(lua|luau)$/i,'');name.oninput()}markDirty();}catch(e){report(e.message)}};await refresh();render();if(data.projects.length)await select(data.projects[0]);
 }
 const postJson=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const fieldOf=(label,input)=>{const wrap=el('label',label,'studio-field');wrap.append(input);return wrap;};
@@ -368,11 +352,50 @@ async function serverPanel(root,n,page) {
   await load();const interval=setInterval(()=>{if(!alive()){clearInterval(interval);return;}if(!document.hidden)load();},30000);
 }
 
+const fmtTime=value=>value?new Date(value).toLocaleString():'—';
+const fmtBytes=value=>(value/1048576).toFixed(1)+' MB';
+const actionButton=(label,fn,danger=false)=>{const b=button(label,fn);b.className=danger?'license-danger':'license-secondary';return b;};
+const dashMetric=(label,value)=>{const c=el('div',undefined,'owner-metric');c.append(el('small',label),el('strong',value));return c;};
+function ownerTable(head){const scroll=el('div',undefined,'owner-table-scroll'),table=el('table',undefined,'owner-table'),thead=el('thead'),tr=el('tr');for(const title of head){const th=el('th',title);th.scope='col';tr.append(th)}thead.append(tr);const body=el('tbody');table.append(thead,body);scroll.append(table);return {scroll,body};}
+function userBadge(r){const p=el('div',undefined,'owner-person');if(r.avatar&&/^\d{16,22}$/.test(r.user_id)&&/^(?:a_)?[a-f0-9]{32}$/.test(r.avatar)){const img=el('img');img.src='https://cdn.discordapp.com/avatars/'+r.user_id+'/'+r.avatar+'.png?size=64';img.alt='';img.loading='lazy';p.append(img)}else p.append(el('span',(r.name||'U').slice(0,1).toUpperCase(),'owner-avatar'));const info=el('div');info.append(el('strong',r.name||'Discord account'),el('small',r.user_id,'muted'));p.append(info);return p;}
+async function databasePanel(root,n){
+ const wrap=el('section',undefined,'owner-workspace'),metrics=el('div',undefined,'owner-metrics'),list=el('article',undefined,'owner-panel'),detail=el('article',undefined,'owner-panel owner-detail');detail.hidden=true;
+ const toolbar=el('form',undefined,'owner-toolbar'),search=makeInput('Search user or Discord ID','search'),filter=makeSelect([['all','All accounts'],['online','Recently active'],['licensed','Licensed'],['blocked','Blocked']]),submit=el('button','Search');submit.type='submit';
+ toolbar.append(search,filter,submit);const header=el('div',undefined,'owner-panel-header'),text=el('div');text.append(el('h2','Desktop accounts'),el('p','Private Cloudflare D1 · license-linked identity and app access','muted'));header.append(text,actionButton('Refresh',()=>load()));list.append(header,toolbar);const {scroll,body}=ownerTable(['Account','Keys','App version','Last access','State','']);list.append(scroll);const footer=el('div',undefined,'owner-footer');list.append(footer);const notices=el('p','','owner-notice');notices.setAttribute('role','status');wrap.append(metrics,list,detail,notices);root.append(wrap);
+ let page=0,serial=0,selected='';const alive=()=>n===requestNumber;const report=t=>{notices.textContent=t;};
+ async function load(){const token=++serial;try{const d=await api('/api/owner/database?'+new URLSearchParams({q:search.value,filter:filter.value,page:String(page)}));if(!alive()||token!==serial)return;metrics.replaceChildren(dashMetric('Accounts',d.metrics.accounts),dashMetric('Active in 90 seconds',d.metrics.online),dashMetric('Licensed accounts',d.metrics.licensed),dashMetric('Blocked',d.metrics.blocked));body.replaceChildren();for(const r of d.rows){const row=el('tr'),p=el('td');p.append(userBadge(r));const active=r.last_seen&&d.now-r.last_seen<90000,st=r.blocked_at?'Blocked':active?'Recent activity':r.active_keys?'Licensed':'Inactive',status=el('td');status.append(el('span',st,'owner-chip '+(r.blocked_at?'blocked':active?'live':'')));const a=el('td');a.append(actionButton('View profile',()=>open(r.user_id)));row.append(p,el('td',r.active_keys+' / '+r.total_keys),el('td',r.version||'—'),el('td',fmtTime(r.last_seen)),status,a);body.append(row)}if(!d.rows.length){const tr=el('tr'),td=el('td','No matching accounts.');td.colSpan=6;tr.append(td);body.append(tr)}const prev=actionButton('Previous',()=>{page--;load()}),next=actionButton('Next',()=>{page++;load()});prev.disabled=page===0;next.disabled=(page+1)*50>=d.total;footer.replaceChildren(el('span',d.total+' accounts · Page '+(page+1),'muted'),prev,next);report('');}catch(err){report(err.message)}}
+ async function open(id){selected=id;try{const d=await api('/api/owner/database/'+encodeURIComponent(id));if(!alive()||selected!==id)return;detail.hidden=false;detail.replaceChildren();const top=el('div',undefined,'owner-panel-header');top.append(userBadge(d.profile),actionButton('Close',()=>{selected='';detail.hidden=true}));detail.append(top);
+ const facts=el('div',undefined,'owner-facts');for(const [label,value] of [['First access',fmtTime(d.profile.first_seen)],['Last detected opening',fmtTime(d.profile.last_open)],['Last verification',fmtTime(d.profile.last_seen)],['App version',d.profile.version||'Unknown'],['Last app feature',d.profile.last_feature||'Not reported'],['Active sessions',d.sessions.n],['Device bound',fmtTime(d.device?.bound_at)],['Session reference',d.profile.session_ref||'Not recorded']]){const c=el('div');c.append(el('small',label),el('strong',value));facts.append(c)}detail.append(facts,el('p','Launch times are inferred from authenticated checks after inactivity. Only WYRIX activity is recorded; no Discord/Roblox tokens, messages, games or cookies are collected. Event history: 30 days.','muted'));
+ if(d.block)detail.append(el('p','Blocked: '+d.block.reason+' · '+fmtTime(d.block.created),'owner-notice'));
+ const controls=el('div',undefined,'owner-actions');
+ async function change(action,reason=''){try{await postJson('/api/owner/database/'+id,{action,reason});await load();await open(id);report('Account updated.')}catch(e){report(e.message)}}
+ controls.append(actionButton(d.block?'Unblock account':'Block account',async()=>{if(d.block){if(await askConfirm('Unblock account','Previously valid keys will work again.','Unblock'))change('unblock')}else{const reason=await wyrixDialog({title:'Block WYRIX account',message:'Revoke app sessions and prevent download or activation without deleting its keys. Enter a reason.',action:'Block',danger:true,value:''});if(reason)change('block',reason)}},!d.block),
+ actionButton('End sessions',async()=>{if(await askConfirm('End all sessions','The customer will need to sign in again.','End sessions',true))change('signout')}),
+ actionButton('Reset HWID',async()=>{if(await askConfirm('Reset device','Clear the device binding and all current app sessions.','Reset',true))change('reset-device')}));
+ detail.append(controls,el('h3','License records'));
+ const kt=ownerTable(['Label','Masked key','Validity','Status']);for(const k of d.keys){const r=el('tr');for(const x of [k.label,k.suffix?'••••-'+k.suffix:'••••',k.expires?fmtTime(k.expires):'Permanent',k.revoked?'Revoked':k.expires&&k.expires<=Date.now()?'Expired':'Active'])r.append(el('td',x));kt.body.append(r)}detail.append(d.keys.length?kt.scroll:el('p','No desktop keys linked.','muted'));
+ detail.append(el('h3','Recent activity'));const ev=ownerTable(['Time','Action','Version']);for(const x of d.events){const row=el('tr');for(const v of [fmtTime(x.created),x.action,x.version])row.append(el('td',v));ev.body.append(row)}detail.append(d.events.length?ev.scroll:el('p','No activity recorded yet.','muted'));detail.scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){report(e.message)}}
+ toolbar.onsubmit=e=>{e.preventDefault();page=0;load()};filter.onchange=()=>{page=0;load()};await load();
+}
+async function releasesPanel(root,n){
+ const wrap=el('section',undefined,'owner-workspace'),current=el('article',undefined,'owner-panel release-current'),upload=el('article',undefined,'owner-panel'),history=el('article',undefined,'owner-panel'),notice=el('p','','owner-notice');notice.setAttribute('role','status');wrap.append(current,upload,history,notice);root.append(wrap);
+ const form=el('form',undefined,'release-form'),version=makeInput('0.7.2'),file=el('input'),notes=el('textarea');version.required=true;version.pattern='[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}';file.type='file';file.accept='.exe';file.required=true;notes.placeholder='What changed in this version?';notes.maxLength=2000;notes.rows=4;
+ const progress=el('progress');progress.max=100;progress.value=0;const status=el('p','Choose your Windows installer.','muted'),submit=el('button','Verify and upload');submit.type='submit';
+ upload.append(el('h2','Upload new release'),el('p','Only the product owner can upload. Private file storage, SHA-256 verification and resumable chunks. Publishing is a separate action.','muted'));form.append(fieldOf('Version',version),fieldOf('Windows installer (.exe)',file),fieldOf('Release notes',notes),progress,status,submit);upload.append(form);
+ let config,working=false;const alive=()=>n===requestNumber;const report=t=>{notice.textContent=t};
+ async function refresh(){try{config=await api('/api/desktop/releases');if(!alive())return;const r=config.current;current.replaceChildren();const top=el('div',undefined,'owner-panel-header'),title=el('div');title.append(el('small','CURRENT RELEASE','owner-overline'),el('h2',r?'WYRIX '+r.version:'No active release'),el('p',r?r.name+' · '+fmtBytes(r.size)+' · private distribution':'Upload and publish a verified installer.','muted'));top.append(title,el('span',r?'LIVE':'NOT AVAILABLE','owner-chip '+(r?'live':'')));current.append(top,el('p','Licensed clients check for newer versions. The existing 0.7.1 client can enforce a minimum version but must be upgraded once to support the new updater.','muted'));if(r&&!r.legacy)current.append(actionButton('Return to 0.7.1',async()=>{if(await askConfirm('Use previous installer','Downloads will point back to version 0.7.1. Installed newer versions will not be downgraded.','Use fallback',true)){try{await postJson('/api/desktop/releases/fallback',{});await refresh()}catch(e){report(e.message)}}}));
+ history.replaceChildren(el('h2','Release history'));const table=ownerTable(['Version','Size','Upload progress','State','Action']);for(const v of config.releases){const row=el('tr'),state=v.version===r?.version?'Live':v.published?'Previously published':v.ready?'Verified':'Draft',st=el('td');st.append(el('span',state,'owner-chip '+(state==='Live'?'live':'')));const ac=el('td');if(v.ready&&v.version!==r?.version)ac.append(actionButton('Publish',async()=>{if(!await askConfirm('Publish '+v.version,'Activate this verified file for licensed downloads and update checks.','Publish'))return;try{await postJson('/api/desktop/releases/'+v.version+'/publish',{});await refresh();report('Release published.')}catch(e){report(e.message)}}));if(!v.ready)ac.append(actionButton('Resume upload',()=>{version.value=v.version;notes.value=v.notes;file.focus();status.textContent='Select the identical installer to resume.'}));row.append(el('td',v.version),el('td',fmtBytes(v.size)),el('td',v.chunks+' / '+Math.ceil(v.size/v.block)),st,ac);table.body.append(row)}history.append(config.releases.length?table.scroll:el('p','No new releases uploaded.','muted'))}catch(e){report(e.message)}}
+ const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
+ form.onsubmit=async e=>{e.preventDefault();if(working||!config)return;const f=file.files[0],v=version.value.trim();if(!f||!f.name.toLowerCase().endsWith('.exe')||f.size>config.maxSize){report('Select a Windows executable up to '+fmtBytes(config.maxSize)+'.');return}working=true;submit.disabled=true;progress.value=0;try{const header=new Uint8Array(await f.slice(0,2).arrayBuffer());if(header[0]!==77||header[1]!==90)throw Error('Not a Windows executable.');const hashes=[],total=Math.ceil(f.size/config.block);status.textContent='Calculating file integrity…';const sha=await digest(await f.arrayBuffer());for(let i=0;i<total;i++){hashes.push(await digest(await f.slice(i*config.block,(i+1)*config.block).arrayBuffer()));progress.value=Math.round((i+1)/total*15)}await postJson('/api/desktop/releases',{version:v,size:f.size,sha,hashes,notes:notes.value});const state=await api('/api/desktop/releases/'+v+'/status');const done=new Set(state.chunks);let queue=Array.from({length:total},(_,i)=>i).filter(i=>!done.has(i)),cursor=0,failed=null;if(!state.release.ready)await Promise.all(Array.from({length:3},async()=>{while(cursor<queue.length&&!failed){const i=queue[cursor++];if(!alive()){failed=Error('Upload paused. Resume later.');break}try{let r;for(let j=0;j<3;j++){r=await fetch('/api/desktop/releases/'+v+'/chunk/'+i,{method:'PUT',headers:{'Content-Type':'application/octet-stream'},body:f.slice(i*config.block,(i+1)*config.block),cache:'no-store'});if(r.ok)break;if(j===2)throw Error('Chunk '+i+' failed ('+r.status+')');await new Promise(resolve=>setTimeout(resolve,500*(j+1)))}done.add(i);progress.value=15+85*done.size/total;status.textContent='Uploading '+done.size+' / '+total+' verified chunks';}catch(err){failed=err}}}));if(failed)throw failed;await postJson('/api/desktop/releases/'+v+'/complete',{});progress.value=100;status.textContent='Installer verified. Publish it from Release history when ready.';await refresh()}catch(err){status.textContent=err.message+' — select the same file to resume.'}finally{working=false;submit.disabled=false}};
+ await refresh();
+}
+
 async function show(p) {
-  if (!user || !pages[user.role].includes(p)) return;
+  if (!user || !pages[user.role].includes(p)||(['Database','Releases'].includes(p)&&!user.productOwner)) return;
   current = p; const n = ++requestNumber;
   $('heading').textContent = p; $('detail').textContent = 'Authorized workspace: ' + p;
-  document.querySelector('.hero').hidden = p === 'Licenses';
+  document.querySelector('.hero').hidden = ['Licenses','Database','Releases','Scripts'].includes(p);
   for (const a of $('nav').querySelectorAll('a')) {
     a.classList.toggle('active', a.textContent === p);
     if (a.textContent === p) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');
@@ -381,6 +404,8 @@ async function show(p) {
   root.append(el('p','Loading…','muted'));
   try {
     if (p === 'Server' || p === 'Moderation') { root.replaceChildren(); await serverPanel(root,n,p); return; }
+    if (p === 'Database') { root.replaceChildren(); await databasePanel(root,n); return; }
+    if (p === 'Releases') { root.replaceChildren(); await releasesPanel(root,n); return; }
     if (p === 'Desktop Control') { root.replaceChildren(); await desktopControlPanel(root,n); return; }
     if (p === 'Licenses') { root.replaceChildren(); await licenses(root,n); return; }
     if (p === 'Scripts') { root.replaceChildren(); await scriptsStudio(root,n); return; }
@@ -416,12 +441,12 @@ async function show(p) {
 }
 function fromHash() {
   let p; try { p = decodeURIComponent(location.hash.slice(1)); } catch {}
-  return pages[user.role].includes(p) ? p : pages[user.role][0];
+  return pages[user.role].includes(p)&&(!['Database','Releases'].includes(p)||user.productOwner) ? p : pages[user.role][0];
 }
 function renderNavigation(){
   $('nav').replaceChildren();$('role').textContent=user.role+' ACCESS';$('profile').textContent=user.name;
   if(user.roleStatus==='unavailable')$('profile').append(el('p','Discord roles unavailable. Staff features are locked.','muted'));
-  for(const p of pages[user.role]){const a=el('a',p);a.href='#'+encodeURIComponent(p);$('nav').append(a);}
+  for(const p of pages[user.role]){if(['Database','Releases'].includes(p)&&!user.productOwner)continue;const a=el('a',p);a.href='#'+encodeURIComponent(p);$('nav').append(a);}
 }
 async function init() {
   try {
@@ -431,7 +456,7 @@ async function init() {
     $('profile').textContent = user.name; $('role').textContent = user.role + ' ACCESS';
     if(user.roleStatus==='unavailable')$('profile').append(el('p','Discord roles unavailable. Staff features are locked.','muted'));
     renderNavigation();
-    setInterval(async()=>{if(document.hidden)return;try{const latest=await api('/api/me');if(!pages[latest.role])return;const changed=latest.role!==user.role;user=latest;if(changed){renderNavigation();await show(fromHash());}}catch(e){if(e.status===401)location.reload();}},30000);
+    setInterval(async()=>{if(document.hidden)return;try{const latest=await api('/api/me');if(!pages[latest.role])return;const changed=latest.role!==user.role||latest.productOwner!==user.productOwner;user=latest;if(changed){renderNavigation();await show(fromHash());}}catch(e){if(e.status===401)location.reload();}},30000);
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
     setInterval(() => { if (current && !['Server','Moderation','Licenses','Desktop Control','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);

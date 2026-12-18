@@ -1,5 +1,6 @@
 import {desktopStatus as baseDesktopStatus} from './desktop-control.mjs';
-import {installerReady} from './private-installer.mjs';
+import {currentRelease,compareVersions} from './release-manager.mjs';
+import {ensureOwnerDb,accountBlocked,recordActivity} from './owner-db.mjs';
 import {deviceHeader,verifyDevice,issueDownload,requestReset,listResets,dismissReset,resetDevice} from './license-devices.mjs';
 async function desktopStatus(r,e){
  const policy=await baseDesktopStatus(r,e);
@@ -51,12 +52,13 @@ async function audit(e, actor, action, target = '') {
   await query(e, 'INSERT INTO wx_desktop_audit(actor,action,target,created) VALUES(?,?,?,?)', actor, action, target, Date.now()).run();
 }
 async function active(e, user) {
-  return query(e, 'SELECT id,expires FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?) ORDER BY expires IS NULL DESC,expires DESC LIMIT 1', user, Date.now()).first();
+  await ensureOwnerDb(e);
+  return query(e, 'SELECT id,expires FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?) AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=claimed_by) ORDER BY expires IS NULL DESC,expires DESC LIMIT 1', user, Date.now()).first();
 }
 async function redeem(e, user, key) {
-  key=normalizeKey(key); if (!key) return false;
+  key=normalizeKey(key); if (!key||await accountBlocked(e,user)) return false;
   const digest = await hash(key), now = Date.now();
-  const row = await query(e, 'UPDATE wx_desktop_licenses SET claimed_by=?,expires=CASE WHEN days=0 THEN NULL ELSE ?+days*86400000 END WHERE key_hash=? AND claimed_by IS NULL AND revoked IS NULL RETURNING id', user, now, digest).first();
+  const row = await query(e, 'UPDATE wx_desktop_licenses SET claimed_by=?,expires=CASE WHEN days=0 THEN NULL ELSE ?+days*86400000 END WHERE key_hash=? AND claimed_by IS NULL AND revoked IS NULL AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=?) RETURNING id', user, now, digest,user).first();
   if (row) { await audit(e, user, 'license.redeem', row.id); return true; }
   return !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', digest, user, now).first();
 }
@@ -84,6 +86,7 @@ async function bot(r, e, trustedActor = null) {
   }
   const d = await body(r), actor = trustedActor || String(d.actorId || '');
   if (!idPattern.test(actor)) return json({ error: 'invalid-input' }, 400);
+  if (['status','check','redeem','download','hwid-request'].includes(d.action)&&await accountBlocked(e,actor))return json({error:'account-blocked'},403);
   if (d.action === 'status') {
     const lic = await active(e, actor);
     return json({ license: lic ? { id: lic.id, expires_at: lic.expires === null ? null : Math.floor(lic.expires / 1000) } : null });
@@ -95,7 +98,7 @@ async function bot(r, e, trustedActor = null) {
   }
   if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: await keyFailure(e,actor,d.key) }, 400);
   if(d.action==='download'){
-    if(!await installerReady(e))return json({error:'service-unavailable'},503);
+    if(!await currentRelease(e))return json({error:'service-unavailable'},503);
     const minute=Math.floor(Date.now()/60000);
     const attempt=await query(e,'INSERT INTO wx_desktop_limits(id,minute,hits) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN wx_desktop_limits.minute=excluded.minute THEN wx_desktop_limits.hits+1 ELSE 1 END RETURNING hits',await hash('download:'+actor),minute).first();
     if(attempt.hits>8)return json({error:'rate-limit'},429);
@@ -204,6 +207,7 @@ export async function desktop(r, e) {
       if (!hex32.test(d.id || '') || !hex64.test(d.secret || '') || !hex64.test(d.receipt || '')) return json({ error: 'flow' }, 400);
       const flow = await query(e, 'DELETE FROM wx_desktop_flows WHERE id=? AND secret_hash=? AND receipt_hash=? AND expires>? RETURNING user_id,username', d.id, await hash(d.secret), await hash(d.receipt), Date.now()).first();
       if (!flow?.user_id) return json({ error: 'expired' }, 410);
+      if(await accountBlocked(e,flow.user_id))return json({error:'account-blocked'},403);
       const session = random();
       await query(e, 'INSERT INTO wx_desktop_sessions(token_hash,user_id,username,expires) VALUES(?,?,?,?)', await hash(session), flow.user_id, flow.username, Date.now()+604800000).run();
       return json({ session });
@@ -211,9 +215,13 @@ export async function desktop(r, e) {
     const token = (r.headers.get('Authorization') || '').match(/^Bearer ([a-f0-9]{64})$/)?.[1];
     const session = token && await query(e, 'SELECT user_id,username FROM wx_desktop_sessions WHERE token_hash=? AND expires>?', await hash(token), Date.now()).first();
     if (!session) return json({ error: 'unauthorized' }, 401);
+    if(p!=='/api/logout'&&await accountBlocked(e,session.user_id))return json({error:'account-blocked'},403);
+    const ver=r.headers.get('X-Wyrix-Version')||'';
+    const remember=feature=>recordActivity(e,session.user_id,unpackProfile(session.username),ver,feature).catch(()=>{});
     // No bot-based channel access: exchange only a user-approved native RPC OAuth code.
     if (p === '/api/desktop/rpc-config' && r.method === 'GET') {
       if (!(await desktopStatus(r,e)).enabled || !await verifyDevice(e,session.user_id,token,deviceHeader(r))) return json({error:'license-required'},403);
+      await remember('discord-connection');
       return json({clientId:e.CLIENT_ID});
     }
     if (p === '/api/desktop/rpc-exchange' && r.method === 'POST') {
@@ -231,12 +239,30 @@ export async function desktop(r, e) {
       return json({accessToken:grant.access_token,expiresIn:Math.min(Number(grant.expires_in)||3600,604800)});
     }
     if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p))return json({error:'upgrade-required'},410);
+    if (p === '/api/desktop/update' && r.method === 'GET') {
+      const lic=await active(e,session.user_id);
+      if(!lic||!await verifyDevice(e,session.user_id,token,deviceHeader(r)))return json({error:'license-required'},403);
+      const latest=await currentRelease(e);
+      if(!latest||compareVersions(latest.version,ver)!==1)return json({update:null});
+      const grant=await issueDownload(e,session.user_id,lic.id,origin);
+      return grant?json({update:{version:latest.version,name:latest.name,size:latest.size,sha:latest.sha,block:latest.block,notes:latest.notes,download:grant.url+'&version='+encodeURIComponent(latest.version)}}):json({error:'license-required'},403);
+    }
+    if (p === '/api/desktop/activity' && r.method === 'POST') {
+      const lic=await active(e,session.user_id);
+      if(!lic||!await verifyDevice(e,session.user_id,token,deviceHeader(r)))return json({error:'license-required'},403);
+      const d=await body(r);
+      if(!['app-open','app-close','join-server','auto-sessions-on','auto-sessions-off','open-roblox'].includes(d.action))return json({error:'invalid-input'},400);
+      await remember(d.action);return json({ok:true});
+    }
     if (p === '/api/me' && r.method === 'GET') {
       const policy=await desktopStatus(r,e);
       const activeLicense = policy.enabled ? await active(e, session.user_id) : null;
       const bound = activeLicense && await verifyDevice(e,session.user_id,token,deviceHeader(r));
       const lic = bound ? activeLicense : null;
       const owner=session.user_id === e.OWNER_ID;
+      if(bound)await remember('license-check');
+      const latest=await currentRelease(e).catch(()=>null);
+      if(latest&&compareVersions(latest.version,ver)===1)policy.availableVersion=latest.version;
       return json({ id: session.user_id, ...unpackProfile(session.username), owner, desktop:policy, deviceStatus:activeLicense&&!bound?'device-mismatch':bound?'bound':null, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
     }
     if (p === '/api/logout' && r.method === 'POST') {

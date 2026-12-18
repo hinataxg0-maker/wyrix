@@ -48,7 +48,7 @@ try {
   const {session} = await poll.json();
   assert.ok(session);
   assert.equal((await call('/api/flow/poll','POST',{...flow,receipt})).status,410);
-  const sessionAuth = {Authorization:'Bearer '+session};
+  const sessionAuth = {Authorization:'Bearer '+session,'X-Wyrix-Device':'d'.repeat(64),'X-Wyrix-Version':'0.7.1'};
   assert.equal((await call('/api/license/redeem','POST',{key},sessionAuth)).status,200);
   assert.equal((await call('/api/desktop/rpc-config','GET',null,sessionAuth)).status,200);
   assert.equal((await call('/api/desktop/rpc-exchange','POST',{code:'test-code'},sessionAuth)).status,200);

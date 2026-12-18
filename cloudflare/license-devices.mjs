@@ -1,3 +1,4 @@
+import {ensureOwnerDb} from './owner-db.mjs';
 const q=(e,sql,...args)=>e.DB.prepare(sql).bind(...args);
 const hex64=/^[a-f0-9]{64}$/;
 const idPattern=/^\d{16,22}$/;
@@ -18,32 +19,32 @@ export function deviceHeader(r){
 // Atomic conditional upsert: two different devices cannot both claim the account.
 export async function verifyDevice(e,user,sessionToken,device){
  if(!idPattern.test(user)||!hex64.test(sessionToken)||!hex64.test(device))return false;
- await ensureDeviceSchema(e);
+ await ensureDeviceSchema(e);await ensureOwnerDb(e);
  const now=Date.now(),stored=await hash('WYRIX-SERVER-DEVICE-v1:'+device);
  const row=await q(e,`INSERT INTO wx_desktop_devices(user_id,device_hash,bound_at)
  SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM wx_desktop_sessions WHERE token_hash=? AND user_id=? AND expires>?)
- AND EXISTS(SELECT 1 FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?))
+ AND EXISTS(SELECT 1 FROM wx_desktop_licenses WHERE claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)) AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=?)
  ON CONFLICT(user_id) DO UPDATE SET device_hash=excluded.device_hash WHERE wx_desktop_devices.device_hash=excluded.device_hash
- RETURNING user_id`,user,stored,now,await hash(sessionToken),user,now,user,now).first();
+ RETURNING user_id`,user,stored,now,await hash(sessionToken),user,now,user,now,user).first();
  return !!row;
 }
 export async function issueDownload(e,user,licenseId,origin){
  if(!idPattern.test(user)||!(/^[a-f0-9]{32}$/.test(licenseId)))return null;
- await ensureDeviceSchema(e);
+ await ensureDeviceSchema(e);await ensureOwnerDb(e);
  const token=random(),digest=await hash(token),now=Date.now(),expires=now+grantLifetime;
  const row=await q(e,`INSERT INTO wx_desktop_download_grants(user_id,license_id,token_hash,expires)
- SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM wx_desktop_licenses WHERE id=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?))
+ SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM wx_desktop_licenses WHERE id=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)) AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=?)
  ON CONFLICT(user_id) DO UPDATE SET license_id=excluded.license_id,token_hash=excluded.token_hash,expires=excluded.expires
- RETURNING user_id`,user,licenseId,digest,expires,licenseId,user,now).first();
+ RETURNING user_id`,user,licenseId,digest,expires,licenseId,user,now,user).first();
  return row?{url:origin+'/download?grant='+token,expires_at:Math.floor(expires/1000)}:null;
 }
 export async function authorizeDownload(r,e){
  const grant=new URL(r.url).searchParams.get('grant')||'';
  if(!hex64.test(grant))return false;
- await ensureDeviceSchema(e);
+ await ensureDeviceSchema(e);await ensureOwnerDb(e);
  const now=Date.now();
  return !!await q(e,`SELECT g.user_id FROM wx_desktop_download_grants g JOIN wx_desktop_licenses l ON l.id=g.license_id
- WHERE g.token_hash=? AND g.expires>? AND l.claimed_by=g.user_id AND l.revoked IS NULL AND (l.expires IS NULL OR l.expires>?)`,await hash(grant),now,now).first();
+ WHERE g.token_hash=? AND g.expires>? AND l.claimed_by=g.user_id AND l.revoked IS NULL AND (l.expires IS NULL OR l.expires>?) AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=g.user_id)`,await hash(grant),now,now).first();
 }
 export async function requestReset(e,user){
  if(!idPattern.test(user))return false;

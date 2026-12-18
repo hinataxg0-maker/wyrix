@@ -1,3 +1,5 @@
+import {ownerDatabase} from './owner-db.mjs';
+import {releaseAdmin} from './release-manager.mjs';
 import {installerAdmin} from './private-installer.mjs';
 import {guildContext,resolveAccess,serverApi,webOwnerEnv} from './server.mjs';
 import {desktopControl} from './desktop-control.mjs';
@@ -27,8 +29,10 @@ if(p==='library'||p.startsWith('library/'))return await scriptAccessApi(r,e,s.ui
 const ctx=await guildContext(e,s.uid,discord);
 const role=resolveAccess(e,s,ctx.member,ctx.guild);
 const managementEnv=role==='Owner'?webOwnerEnv(e,s,ctx):e;
+if(p==='owner/database'||p.startsWith('owner/database/'))return role==='Owner'&&s.uid===e.OWNER_ID?await ownerDatabase(r,e,s.uid):json({error:'forbidden'},403);
+if(p==='desktop/releases'||p.startsWith('desktop/releases/'))return role==='Owner'&&s.uid===e.OWNER_ID?await releaseAdmin(r,e,s.uid):json({error:'forbidden'},403);
 if(p==='desktop/control')return role==='Owner'?await desktopControl(r,managementEnv,s.uid):json({error:'forbidden'},403);
-if(p==='me'&&r.method==='GET')return json({name:s.name,role,roleStatus:ctx.roleStatus,serverOwner:ctx.guild?.owner_id===s.uid,serverStatus:ctx.guild?'verified':'unavailable',consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
+if(p==='me'&&r.method==='GET')return json({name:s.name,role,productOwner:role==='Owner'&&s.uid===e.OWNER_ID,roleStatus:ctx.roleStatus,serverOwner:ctx.guild?.owner_id===s.uid,serverStatus:ctx.guild?'verified':'unavailable',consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
 if(p==='server'||p.startsWith('server/'))return await serverApi(r,e,s,role,ctx,discord,base);
 if(role==='Member')return json({error:'Staff access required'},403);
 if(p==='script-access'||p.startsWith('script-access/'))return await scriptAccessApi(r,managementEnv,s.uid,role,base);
@@ -65,7 +69,7 @@ export default {
     const path = url.pathname;
     if(path === '/download' || path === '/download/chunk' || path === '/WYRIX-0.7.0.exe' || path === '/WYRIX-0.7.1.exe') return desktopDownload.fetch(request,env);
     if(path.startsWith('/raw/')||path.startsWith('/s/'))return rawScript(request,env);
-    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange','/api/desktop/status']);
+    const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange','/api/desktop/status','/api/desktop/update','/api/desktop/activity']);
     const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');
     const desktopSession = /^Bearer [a-f0-9]{64}$/.test(request.headers.get('Authorization') || '') && (path === '/api/me' || path === '/api/logout' || path.startsWith('/api/admin/'));
     if (desktopRoutes.has(path) || desktopCallback || desktopSession) return desktop(request, env);
