@@ -146,7 +146,7 @@ async function licenses(root, n) {
       const result=kind==='script'?await postJson('/api/script-access/keys',{...payload,slug}):await postJson('/api/licenses',payload);
       if(n!==requestNumber)return;
       notice.hidden=false;
-      const meta=el('div',undefined,'license-result-title');meta.append(el('strong','Key generated'),el('span','Save it now — the full key is shown only once.','muted'));
+      const meta=el('div',undefined,'license-result-title');meta.append(el('strong',kind==='script'?'Script key generated':'Desktop App key generated'),el('span',kind==='script'?'Redeem in the script library. This key does not unlock Desktop.':'Use this key in Discord’s Download App button or in WYRIX Desktop.','muted'),el('span','Save it now — the full key is shown only once.','muted'));
       const code=el('code',result.key,'license-key-code');
       const copy=button('Copy key',async()=>{try{await navigator.clipboard.writeText(result.key);copy.textContent='Copied';}catch{copy.textContent='Select and copy';}});
       const dismiss=button('Done',()=>{notice.hidden=true;notice.replaceChildren();});dismiss.className='license-secondary';
