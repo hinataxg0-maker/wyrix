@@ -63,7 +63,7 @@ export default {
       return Response.redirect(url, 307);
     }
     const path = url.pathname;
-    if(path === '/download' || path === '/WYRIX-0.7.0.exe') return desktopDownload.fetch(request);
+    if(path === '/download' || path === '/download/chunk' || path === '/WYRIX-0.7.0.exe' || path === '/WYRIX-0.7.1.exe') return desktopDownload.fetch(request,env);
     if(path.startsWith('/raw/')||path.startsWith('/s/'))return rawScript(request,env);
     const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange','/api/desktop/status']);
     const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');

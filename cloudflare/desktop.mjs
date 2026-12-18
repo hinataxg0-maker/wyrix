@@ -1,4 +1,10 @@
-import {desktopStatus} from './desktop-control.mjs';
+import {desktopStatus as baseDesktopStatus} from './desktop-control.mjs';
+import {installerReady} from './private-installer.mjs';
+import {deviceHeader,verifyDevice,issueDownload,requestReset,listResets,dismissReset,resetDevice} from './license-devices.mjs';
+async function desktopStatus(r,e){
+ const policy=await baseDesktopStatus(r,e);
+ return policy.enabled&&!deviceHeader(r)?{...policy,enabled:false,reason:'update-required',minVersion:'0.7.1'}:policy;
+}
 const random = (n = 32) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => x.toString(16).padStart(2, '0')).join('');
 const hash = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))), x => x.toString(16).padStart(2, '0')).join('');
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
@@ -78,7 +84,30 @@ async function bot(r, e, trustedActor = null) {
     return valid ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
   }
   if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
+  if(d.action==='download'){
+    if(!await installerReady(e))return json({error:'service-unavailable'},503);
+    const minute=Math.floor(Date.now()/60000);
+    const attempt=await query(e,'INSERT INTO wx_desktop_limits(id,minute,hits) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN wx_desktop_limits.minute=excluded.minute THEN wx_desktop_limits.hits+1 ELSE 1 END RETURNING hits',await hash('download:'+actor),minute).first();
+    if(attempt.hits>8)return json({error:'rate-limit'},429);
+    const key=normalizeKey(d.key);
+    if(!key||!await redeem(e,actor,key))return json({error:'invalid-key'},400);
+    const lic=await query(e,'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)',await hash(key),actor,Date.now()).first();
+    const grant=lic&&await issueDownload(e,actor,lic.id,new URL(r.url).origin);
+    return grant?json(grant):json({error:'invalid-key'},400);
+  }
+  if(d.action==='hwid-request'){
+    if(!await active(e,actor))return json({error:'license-required'},403);
+    await requestReset(e,actor);
+    return json({ok:true});
+  }
   if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+  if(d.action==='hwid-list')return json({requests:await listResets(e,actor)});
+  if(['hwid-reset','hwid-dismiss'].includes(d.action)){
+    const target=String(d.userId||'');
+    if(!idPattern.test(target))return json({error:'invalid-input'},400);
+    const ok=await (d.action==='hwid-reset'?resetDevice:dismissReset)(e,actor,target);
+    return ok?json({ok:true}):json({error:'not-found'},404);
+  }
   if (d.action === 'list' || d.action === 'create') {
     await query(e, 'CREATE TABLE IF NOT EXISTS wx_desktop_license_hints (license_id TEXT PRIMARY KEY REFERENCES wx_desktop_licenses(id), suffix TEXT NOT NULL)').run();
   }
@@ -174,11 +203,11 @@ export async function desktop(r, e) {
     if (!session) return json({ error: 'unauthorized' }, 401);
     // No bot-based channel access: exchange only a user-approved native RPC OAuth code.
     if (p === '/api/desktop/rpc-config' && r.method === 'GET') {
-      if (!(await desktopStatus(r,e)).enabled || !await active(e, session.user_id)) return json({error:'license-required'},403);
+      if (!(await desktopStatus(r,e)).enabled || !await verifyDevice(e,session.user_id,token,deviceHeader(r))) return json({error:'license-required'},403);
       return json({clientId:e.CLIENT_ID});
     }
     if (p === '/api/desktop/rpc-exchange' && r.method === 'POST') {
-      if (!(await desktopStatus(r,e)).enabled || !await active(e, session.user_id)) return json({error:'license-required'},403);
+      if (!(await desktopStatus(r,e)).enabled || !await verifyDevice(e,session.user_id,token,deviceHeader(r))) return json({error:'license-required'},403);
       if (await limited(r,e)) return json({error:'rate-limit'},429);
       const {code}=await body(r);
       if(typeof code!=='string'||!/^[-A-Za-z0-9_]{8,512}$/.test(code))return json({error:'invalid-input'},400);
@@ -194,9 +223,11 @@ export async function desktop(r, e) {
     if (['/api/desktop/sessions','/api/desktop/channel-check'].includes(p))return json({error:'upgrade-required'},410);
     if (p === '/api/me' && r.method === 'GET') {
       const policy=await desktopStatus(r,e);
-      const lic = policy.enabled ? await active(e, session.user_id) : null;
+      const activeLicense = policy.enabled ? await active(e, session.user_id) : null;
+      const bound = activeLicense && await verifyDevice(e,session.user_id,token,deviceHeader(r));
+      const lic = bound ? activeLicense : null;
       const owner=session.user_id === e.OWNER_ID;
-      return json({ id: session.user_id, ...unpackProfile(session.username), owner, desktop:policy, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
+      return json({ id: session.user_id, ...unpackProfile(session.username), owner, desktop:policy, deviceStatus:activeLicense&&!bound?'device-mismatch':bound?'bound':null, license: lic ? { id: lic.id, expiresAt: lic.expires } : null });
     }
     if (p === '/api/logout' && r.method === 'POST') {
       await query(e, 'DELETE FROM wx_desktop_sessions WHERE token_hash=?', await hash(token)).run();
@@ -237,4 +268,5 @@ export async function webLicenses(r, e, actor) {
     return await bot(new Request(u.origin + '/api/bot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }), e, actor);
   } catch { return json({ error: 'service-unavailable' }, 503); }
 }
+
 
