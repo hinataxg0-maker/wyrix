@@ -1,4 +1,5 @@
 import {desktopControl} from './desktop-control.mjs';
+import desktopDownload from './download-worker.mjs';
 import { desktop, webLicenses, syncCredential } from './desktop.mjs';
 import {scriptsApi,rawScript} from './scripts.mjs';
 import {scriptAccessApi} from './script-access.mjs';
@@ -58,6 +59,7 @@ export default {
       return Response.redirect(url, 307);
     }
     const path = url.pathname;
+    if(path === '/download' || path === '/WYRIX-0.7.0.exe') return desktopDownload.fetch(request);
     if(path.startsWith('/raw/')||path.startsWith('/s/'))return rawScript(request,env);
     const desktopRoutes = new Set(['/oauth/start','/api/flow','/api/flow/poll','/api/license/check','/api/license/redeem','/api/bot','/api/desktop/sessions','/api/desktop/channel-check','/api/desktop/rpc-config','/api/desktop/rpc-exchange','/api/desktop/status']);
     const desktopCallback = path === '/api/callback' && (url.searchParams.get('state') || '').startsWith('d_');
