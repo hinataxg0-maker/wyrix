@@ -13,7 +13,7 @@ const alphabet='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const legacyPattern=/^WYRIX-[a-f0-9]{48}$/i;
 const keyPattern=/^WYRIX(?:-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){5}$/;
 export function normalizeKey(value){
-  const key=String(value||'').trim();
+  const key=String(value||'').replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[\u2010-\u2015\u2212]/g,'-').trim().replace(/^`+|`+$/g,'').trim();
   if(legacyPattern.test(key))return 'WYRIX-'+key.slice(6).toLowerCase();
   const upper=key.toUpperCase();return keyPattern.test(upper)?upper:'';
 }
@@ -60,6 +60,33 @@ async function redeem(e, user, key) {
   if (row) { await audit(e, user, 'license.redeem', row.id); return true; }
   return !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', digest, user, now).first();
 }
+async function keyFailure(e,user,value){
+ const key=normalizeKey(value);
+ if(!key)return /^WX-S-/i.test(String(value||'').trim().replace(/^`+/,''))?'wrong-key-type':'invalid-key';
+ const row=await query(e,'SELECT claimed_by,revoked,expires FROM wx_desktop_licenses WHERE key_hash=?',await hash(key)).first();
+ if(!row)return 'invalid-key';
+ if(row.revoked!==null)return 'key-revoked';
+ if(row.expires!==null&&row.expires<=Date.now())return 'key-expired';
+ if(row.claimed_by&&row.claimed_by!==user)return 'key-already-linked';
+ return 'invalid-key';
+}
+// Temporary owner-only bridge for legacy permanent SQLite licenses. Never transfer plaintext keys.
+// Existing cloud assignments and revocations are not overwritten or reopened.
+export async function importLegacyLicense(e,actor,d){
+ if(!hex64.test(d.keyHash||'')||typeof d.label!=='string'||typeof d.revoked!=='boolean'||!(d.claimedBy===null||idPattern.test(d.claimedBy||'')))return json({error:'invalid-input'},400);
+ const label=d.label.trim().slice(0,80)||'Legacy desktop license',now=Date.now(),id=random(16);
+ const row=await query(e,`INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created,claimed_by,expires,revoked)
+ VALUES(?,?,?,0,?,?,NULL,?)
+ ON CONFLICT(key_hash) DO UPDATE SET
+ claimed_by=COALESCE(wx_desktop_licenses.claimed_by,excluded.claimed_by),
+ expires=CASE WHEN wx_desktop_licenses.claimed_by IS NULL AND excluded.claimed_by IS NOT NULL AND wx_desktop_licenses.days>0 THEN ?+wx_desktop_licenses.days*86400000 ELSE wx_desktop_licenses.expires END,
+ revoked=COALESCE(wx_desktop_licenses.revoked,excluded.revoked)
+ WHERE wx_desktop_licenses.claimed_by IS NULL OR excluded.claimed_by IS NULL OR wx_desktop_licenses.claimed_by=excluded.claimed_by
+ RETURNING id,claimed_by,revoked`,id,d.keyHash,label,now,d.claimedBy,d.revoked?now:null,now).first();
+ if(!row)return json({error:'claim-conflict'},409);
+ await audit(e,actor,'license.legacy-import',row.id);
+ return json({ok:true,claimed:!!row.claimed_by,revoked:row.revoked!==null});
+}
 async function limited(r, e) {
   const minute = Math.floor(Date.now() / 60000);
   const id = await hash((e.SYNC_SECRET || e.CLIENT_SECRET) + '|' + (r.headers.get('CF-Connecting-IP') || 'local'));
@@ -80,17 +107,17 @@ async function bot(r, e, trustedActor = null) {
   }
   if (d.action === 'check') {
     const normalized=normalizeKey(d.key);
-    const valid = normalized && !!await query(e, 'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)', await hash(normalized), Date.now()).first();
-    return valid ? json({ valid: true }) : json({ error: 'invalid-key' }, 400);
+    const row=normalized&&await query(e,'SELECT id,claimed_by FROM wx_desktop_licenses WHERE key_hash=? AND revoked IS NULL AND (expires IS NULL OR expires>?)',await hash(normalized),Date.now()).first();
+    return row?json({valid:true,usable:!row.claimed_by||row.claimed_by===actor,claimed:!!row.claimed_by}):json({error:await keyFailure(e,actor,d.key)},400);
   }
-  if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: 'invalid-key' }, 400);
+  if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: await keyFailure(e,actor,d.key) }, 400);
   if(d.action==='download'){
     if(!await installerReady(e))return json({error:'service-unavailable'},503);
     const minute=Math.floor(Date.now()/60000);
     const attempt=await query(e,'INSERT INTO wx_desktop_limits(id,minute,hits) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN wx_desktop_limits.minute=excluded.minute THEN wx_desktop_limits.hits+1 ELSE 1 END RETURNING hits',await hash('download:'+actor),minute).first();
     if(attempt.hits>8)return json({error:'rate-limit'},429);
     const key=normalizeKey(d.key);
-    if(!key||!await redeem(e,actor,key))return json({error:'invalid-key'},400);
+    if(!key||!await redeem(e,actor,key))return json({error:await keyFailure(e,actor,d.key)},400);
     const lic=await query(e,'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)',await hash(key),actor,Date.now()).first();
     const grant=lic&&await issueDownload(e,actor,lic.id,new URL(r.url).origin);
     return grant?json(grant):json({error:'invalid-key'},400);
@@ -101,6 +128,7 @@ async function bot(r, e, trustedActor = null) {
     return json({ok:true});
   }
   if (actor !== e.OWNER_ID) return json({ error: 'forbidden' }, 403);
+  if(d.action==='legacy-import')return trustedActor?json({error:'forbidden'},403):await importLegacyLicense(e,actor,d);
   if(d.action==='hwid-list')return json({requests:await listResets(e,actor)});
   if(['hwid-reset','hwid-dismiss'].includes(d.action)){
     const target=String(d.userId||'');
