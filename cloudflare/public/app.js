@@ -359,7 +359,7 @@ async function serverPanel(root,n,page) {
     const guild=identity({name:data.name,id:data.id,avatar:data.icon},'Official Discord server');
     const owner=identity(data.owner||{id:data.ownerId,name:'Owner profile unavailable'},'Current Discord owner');
     const viewer=identity(data.viewer,'Your Discord account');top.replaceChildren(guild,owner,viewer);
-    top.append(el('p',data.ownerId===data.productOwnerId?'Discord and WYRIX ownership match.':'Discord server owner and WYRIX product owner are separate.','muted'));
+    top.append(el('p',data.ownerId===data.productOwnerId?'Discord and WYRIX ownership match.':'The current Discord owner has full web management access. The configured WYRIX owner account remains separate.','muted'));
     metrics.replaceChildren();for(const [label,value] of [['Members (approx.)',data.memberCount],['Online (approx.)',data.onlineCount],['Roles',data.roles.length],['Managed roles',data.roles.filter(r=>r.managed).length]]){const a=el('article');a.append(el('span',label),el('strong',value??'—'));metrics.append(a);}
     status.textContent='Live Discord data · '+new Date(data.checkedAt).toLocaleTimeString();status.className='server-success';renderRoles();
     if(manual&&lastMember){try{const fresh=await api('/api/server/member?id='+encodeURIComponent(lastMember.member.id));if(alive())displayMember(fresh);}catch(e){if(alive())result.replaceChildren(el('p',e.message,'notice'));}}
@@ -442,5 +442,6 @@ $('logout').onclick = async () => {
   catch { await wyrixDialog({title:'Sign out failed',message:'Try again in a moment.',action:'OK',onlyOk:true}); }
 };
 init();
+
 
 

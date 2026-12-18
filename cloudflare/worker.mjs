@@ -1,5 +1,5 @@
 import {installerAdmin} from './private-installer.mjs';
-import {guildContext,resolveAccess,serverApi} from './server.mjs';
+import {guildContext,resolveAccess,serverApi,webOwnerEnv} from './server.mjs';
 import {desktopControl} from './desktop-control.mjs';
 import desktopDownload from './download-worker.mjs';
 import { desktop, webLicenses, syncCredential } from './desktop.mjs';
@@ -26,14 +26,14 @@ if(p==='logout'&&r.method==='POST'){if(r.headers.get('Origin')!==base)return jso
 if(p==='library'||p.startsWith('library/'))return await scriptAccessApi(r,e,s.uid,'Member',base);
 const ctx=await guildContext(e,s.uid,discord);
 const role=resolveAccess(e,s,ctx.member,ctx.guild);
-if(p==='desktop/control')return role==='Owner'?await desktopControl(r,e,s.uid):json({error:'forbidden'},403);
+const managementEnv=role==='Owner'?webOwnerEnv(e,s,ctx):e;
+if(p==='desktop/control')return role==='Owner'?await desktopControl(r,managementEnv,s.uid):json({error:'forbidden'},403);
 if(p==='me'&&r.method==='GET')return json({name:s.name,role,roleStatus:ctx.roleStatus,serverOwner:ctx.guild?.owner_id===s.uid,serverStatus:ctx.guild?'verified':'unavailable',consoleUrl:'https://startling-hummingbird-797153.netlify.app/'});
 if(p==='server'||p.startsWith('server/'))return await serverApi(r,e,s,role,ctx,discord,base);
 if(role==='Member')return json({error:'Staff access required'},403);
-if(role==='Server Owner'&&(p==='script-access'||p.startsWith('script-access/')||p==='scripts'||p.startsWith('scripts/')||p.startsWith('licenses')))return json({error:'Product owner only'},403);
-if(p==='script-access'||p.startsWith('script-access/'))return await scriptAccessApi(r,e,s.uid,role,base);
-if(p==='scripts'||p.startsWith('scripts/'))return await scriptsApi(r,e,s.uid,role,base);
-if((p==='licenses'||/^licenses\/[a-f0-9]{32}$/.test(p))&&role==='Owner')return webLicenses(r,e,s.uid);
+if(p==='script-access'||p.startsWith('script-access/'))return await scriptAccessApi(r,managementEnv,s.uid,role,base);
+if(p==='scripts'||p.startsWith('scripts/'))return await scriptsApi(r,managementEnv,s.uid,role,base);
+if((p==='licenses'||/^licenses\/[a-f0-9]{32}$/.test(p))&&role==='Owner')return webLicenses(r,managementEnv,s.uid);
 if(p==='data'&&r.method==='GET'){const a=await e.DB.prepare('SELECT * FROM snapshot WHERE id=1').first();const d=a?JSON.parse(a.data):{};const keys=role==='Owner'?['overview','tickets','licenses','scripts','giveaways','audit']:['Star Mod','Server Owner'].includes(role)?['overview','tickets','giveaways','audit']:['tickets'];if(role==='Owner'){const logs=await e.DB.prepare('SELECT actor,action,target AS detail,created FROM wx_desktop_audit ORDER BY created DESC LIMIT 100').all();d.audit=[...(d.audit||[]),...logs.results.map(({created,...row})=>({...row,time:new Date(created).toISOString()}))].sort((x,y)=>Date.parse(y.time)-Date.parse(x.time)).slice(0,100)};return json({updated:a?.updated??null,data:Object.fromEntries(keys.map(k=>[k,d[k]||[]]))})}
 return json({},404);
 }catch{return json({error:'Service unavailable'},503)}}
@@ -73,6 +73,7 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
 
 
 
