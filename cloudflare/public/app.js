@@ -166,7 +166,7 @@ async function scriptsStudio(root,n){
  let data={projects:[],versions:[]},selected='',tab='Source',dirty=false,selectedVersion=null,loading=false;
  const name=makeInput('Project name'),slug=makeInput('project-slug'),access=makeSelect([['restricted','Restricted · licensed accounts'],['public','Public raw source']]),source=el('textarea'),file=el('input'),pack=el('input');name.required=slug.required=true;name.maxLength=80;slug.maxLength=64;slug.pattern='[a-z0-9][a-z0-9-]{2,63}';source.rows=18;source.spellcheck=false;source.placeholder='-- Your Lua/Luau source';source.className='studio-code';file.type='file';file.accept='.lua,.luau,text/plain';pack.type='checkbox';
  const count=el('span','0 bytes','muted');const alive=()=>n===requestNumber;const report=t=>{notice.textContent=t};
- const markDirty=()=>{dirty=true;updateCount()},updateCount=()=>{count.textContent=new TextEncoder().encode(source.value).length.toLocaleString()+' / 131,072 bytes'};
+ const markDirty=()=>{dirty=true;updateCount()},updateCount=()=>{count.textContent=(source.value?source.value.split('\n').length:0)+' lines · '+new TextEncoder().encode(source.value).length.toLocaleString()+' / 131,072 bytes'};
  const current=()=>data.projects.find(p=>p.slug===selected),versions=()=>data.versions.filter(v=>v.slug===selected).sort((a,b)=>b.version-a.version);
  function header(){const p=current();heading.textContent=p?p.name:'New project';subtitle.textContent=p?p.slug:'Private draft';state.textContent=p?.published_version?'PUBLISHED':'DRAFT';state.className='owner-chip '+(p?.published_version?'live':'');summary.replaceChildren(dashMetric('Projects',data.projects.length),dashMetric('Published',data.projects.filter(x=>x.published_version).length),dashMetric('Restricted',data.projects.filter(x=>x.mode==='restricted').length),dashMetric('Versions',data.versions.length));}
  function renderList(){projectList.replaceChildren();const q=search.value.trim().toLowerCase();for(const p of data.projects.filter(p=>(p.name+' '+p.slug).toLowerCase().includes(q))){const b=el('button',undefined,'studio-project-select'+(selected===p.slug?' selected':''));b.type='button';b.append(el('strong',p.name),el('small',(p.published_version?'Published':'Draft')+' · '+p.mode,'muted'));b.onclick=()=>select(p);projectList.append(b)}if(!projectList.childElementCount)projectList.append(el('p','No matching projects.','muted'));}
@@ -177,19 +177,37 @@ async function scriptsStudio(root,n){
  async function copy(value){try{await navigator.clipboard.writeText(value);report('Copied.')}catch{report('Clipboard unavailable. Select and copy manually.')}}
  function fileDownload(value,name){const link=el('a');link.href=URL.createObjectURL(new Blob([value],{type:'text/plain'}));link.download=name;document.body.append(link);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);link.remove();}
  function previewPackage(value){const bytes=new TextEncoder().encode(value),parts=[];for(let i=0;i<bytes.length;i+=512)parts.push('"'+Array.from(bytes.slice(i,i+512),b=>'\\'+String(b).padStart(3,'0')).join('')+'"');return '-- WYRIX | Escaped source package (reversible)\nlocal source = table.concat({\n'+parts.join(',\n')+'\n})\nlocal fn, err = loadstring(source)\nassert(fn, err)\nreturn fn()\n';}
- function render(){header();tabs.replaceChildren();for(const t of ['Source','Packaging','Loadstring','Versions']){const b=button(t,()=>{tab=t;render()});b.className='studio-tab'+(t===tab?' selected':'');tabs.append(b)}body.replaceChildren();const p=current();
+ function render(){header();tabs.replaceChildren();for(const t of ['Source','Packaging','Loadstring','Versions']){const b=button(t==='Packaging'?'Package studio':t,()=>{tab=t;render()});b.className='studio-tab'+(t===tab?' selected':'');tabs.append(b)}body.replaceChildren();const p=current();
  if(tab==='Source'){
   const form=el('form',undefined,'studio-form editor-form'),fields=el('div',undefined,'studio-fields');fields.append(fieldOf('Project name',name),fieldOf('Stable URL slug',slug));const upload=el('div',undefined,'studio-upload');upload.append(fieldOf('Import Lua / Luau',file),el('span',selectedVersion?'Editing from v'+selectedVersion.version:'New draft','muted'));const foot=el('div',undefined,'owner-footer');updateCount();const save=el('button','Save draft');save.type='submit';foot.append(count,save);form.append(fields,fieldOf('Distribution',access),upload,fieldOf('Source editor',source),foot);body.append(form);if(p)body.append(actionButton('Rename project',async()=>{const v=await wyrixDialog({title:'Rename project',message:'The public URL stays unchanged.',action:'Save',value:p.name});if(v)try{await postJson('/api/scripts/rename',{slug:p.slug,name:v});await refresh();name.value=v;report('Renamed.')}catch(e){report(e.message)}}),actionButton('Manage script access',()=>location.hash=encodeURIComponent('Script access')));
   form.onsubmit=async e=>{e.preventDefault();if(loading)return;loading=true;save.disabled=true;try{if(!source.value.trim()||new TextEncoder().encode(source.value).length>131072)throw Error('Enter valid source up to 128 KiB.');const result=await postJson('/api/scripts',{name:name.value,slug:slug.value,source:source.value,mode:access.value,obfuscate:pack.checked});selected=result.slug;slug.disabled=access.disabled=true;dirty=false;await refresh();selectedVersion=versions().find(x=>x.id===result.id);report('Draft saved. Use Versions to publish.');tab='Versions';render();}catch(err){report(err.message)}finally{loading=false;save.disabled=false}};
  }
  if(tab==='Packaging'){
-  const card=el('div',undefined,'studio-setting');const check=el('label',undefined,'studio-check');check.append(pack,el('span','Use reversible byte-escaped package'));card.append(el('h3','Source packaging'),el('p','Preserves original Lua/Luau bytes. This is reversible encoding, not encryption or secure access control. Restricted publication protects access at the server.','muted'),check);body.append(card);pack.onchange=()=>{markDirty();render()};
-  const result=pack.checked?previewPackage(source.value):source.value,preview=el('textarea');preview.className='studio-code';preview.rows=13;preview.readOnly=true;preview.value=result;const tools=el('div',undefined,'owner-actions');tools.append(actionButton('Copy output',()=>copy(result)),actionButton('Download .lua',()=>fileDownload(result,(slug.value||'wyrix')+(pack.checked?'-packed':'')+'.lua')),actionButton('Return to editor',()=>{tab='Source';render()}));body.append(el('div',new TextEncoder().encode(source.value).length.toLocaleString()+' source bytes · '+new TextEncoder().encode(result).length.toLocaleString()+' output bytes','muted'),preview,tools);
+  const sourceBytes=new TextEncoder().encode(source.value).length;
+  const card=el('div',undefined,'studio-setting package-config'), mode=makeSelect([['original','Original source'],['escaped','Escaped package']]);
+  mode.value=pack.checked?'escaped':'original';
+  mode.onchange=()=>{pack.checked=mode.value==='escaped';markDirty();render()};
+  const summary=el('div',undefined,'owner-facts');
+  const result=sourceBytes?(pack.checked?previewPackage(source.value):source.value):'';
+  const resultBytes=new TextEncoder().encode(result).length;
+  const sizeLabel=bytes=>bytes<1024?bytes+' B':(bytes/1024).toFixed(1)+' KiB';
+  for(const [label,value] of [['Input size',sizeLabel(sourceBytes)],['Output size',sizeLabel(resultBytes)],['Mode',pack.checked?'Escaped':'Original']]){const item=el('div');item.append(el('small',label),el('strong',value));summary.append(item);}
+  card.append(el('h3','Build output'),fieldOf('Package format',mode),summary,el('p',pack.checked?'Reversible byte encoding preserves the source. Use restricted distribution and keys for access control.':'Original Lua/Luau source. No transformation is applied.','muted'));body.append(card);
+  const preview=el('textarea');preview.className='studio-code';preview.rows=13;preview.readOnly=true;preview.value=result;preview.placeholder='Import or paste source in the Source tab to generate output.';
+  const tools=el('div',undefined,'owner-actions');const copyBtn=actionButton('Copy output',()=>copy(result)),downloadBtn=actionButton('Download .lua',()=>fileDownload(result,(slug.value||'wyrix')+(pack.checked?'-packed':'')+'.lua'));copyBtn.disabled=downloadBtn.disabled=!result;
+  tools.append(copyBtn,downloadBtn,actionButton('Back to source',()=>{tab='Source';render()}));body.append(fieldOf('Generated output',preview),tools);
  }
  if(tab==='Loadstring'){
   if(!p?.published_version){body.append(el('h3','Publish a version first'),el('p','A loader is available after public publication.','muted'),actionButton('View versions',()=>{tab='Versions';render()}));return;}
   if(p.mode==='restricted'){body.append(el('h3','Account-restricted distribution'),el('p','No public loader or raw URL is issued. Your authorized customers obtain the source in Library. This prevents keys or authentication tokens from appearing in code.','muted'),actionButton('Manage access',()=>location.hash=encodeURIComponent('Script access')));return;}
-  const url=new URL('/s/'+p.slug,location.origin).href,raw=el('input');raw.value=url;raw.readOnly=true;const loader=el('textarea');loader.rows=10;loader.className='studio-code';loader.readOnly=true;loader.value='-- WYRIX | '+p.slug+'\n-- For your own Roblox server experience\nlocal HttpService = game:GetService("HttpService")\nlocal ok, source = pcall(HttpService.GetAsync, HttpService, '+JSON.stringify(url)+')\nassert(ok, "WYRIX: source unavailable")\nlocal chunk, err = loadstring(source)\nassert(chunk, err)\nreturn chunk()';const controls=el('div',undefined,'owner-actions');controls.append(actionButton('Copy raw URL',()=>copy(url)),actionButton('Copy loadstring',()=>copy(loader.value)),actionButton('Download loader',()=>fileDownload(loader.value,p.slug+'-loader.lua')));body.append(fieldOf('Public raw URL',raw),fieldOf('Server-side loader',loader),controls,el('p','For experiences you own: enable HTTP requests and ServerScriptService.LoadStringEnabled. The public address serves the currently published version and can be read by anyone. Review code before running it.','muted'));return;
+  const url=new URL('/s/'+encodeURIComponent(p.slug),'https://wyrix.netlify.app').href,raw=el('input');raw.value=url;raw.readOnly=true;
+  const loader=el('textarea'),format=makeSelect([['compact','Compact loader'],['checked','Checked loader']]);loader.rows=4;loader.className='studio-code loader-code';loader.readOnly=true;
+  const compact='-- WYRIX\nreturn assert(loadstring(game:GetService("HttpService"):GetAsync('+JSON.stringify(url)+')))()';
+  const checked='-- WYRIX\nlocal http = game:GetService("HttpService")\nlocal ok, source = pcall(http.GetAsync, http, '+JSON.stringify(url)+')\nassert(ok, "WYRIX: source unavailable")\nreturn assert(loadstring(source))()';
+  format.onchange=()=>{loader.value=format.value==='checked'?checked:compact;loader.rows=format.value==='checked'?7:4};format.onchange();
+  const liveVersion=versions().find(v=>v.id===p.published_version),info=el('div',undefined,'studio-setting loader-summary');info.append(el('span','LIVE'+(liveVersion?' · v'+liveVersion.version:''),'owner-chip live'),el('p','Stable WYRIX link. Publishing a new version updates the same URL.','muted'));
+  const controls=el('div',undefined,'owner-actions');controls.append(actionButton('Copy loadstring',()=>copy(loader.value)),actionButton('Copy raw URL',()=>copy(url)),actionButton('Download loader',()=>fileDownload(loader.value,p.slug+'-loader.lua')));
+  body.append(info,fieldOf('Public raw URL',raw),fieldOf('Loader format',format),fieldOf('Server-side loader',loader),controls,el('p','For your own Roblox experience: enable HTTP requests and server-side LoadStringEnabled. Public source is readable by anyone; use restricted publication for private code.','muted'));return;
  }
  if(tab==='Versions'){
   const items=versions();if(!p||!items.length){body.append(el('p','Save a draft to start version history.','muted'));return}
@@ -292,6 +310,11 @@ async function desktopControlPanel(root,number) {
   form.append(field('Application status',mode),field('Client message',message),field('Minimum supported version',minimum),submit,notice);
   card.append(title,status,description,form,el('p','Maintenance and stopped modes block clients without revoking their keys. Existing licensed clients revalidate periodically. The Discord bot and script licenses are unaffected.','muted'));
   root.append(card);
+  const releaseCard=el('article',undefined,'owner-panel desktop-release-entry');
+  const releaseTitle=el('div',undefined,'owner-panel-header'),releaseText=el('div');releaseText.append(el('h2','Application updates'),el('p','Upload a private Windows installer, verify it, then publish it to licensed clients.','muted'));releaseTitle.append(releaseText);
+  const releaseInfo=el('p','Checking current release…','muted');releaseCard.append(releaseTitle,releaseInfo);root.append(releaseCard);
+  if(user.productOwner){releaseTitle.append(actionButton('Upload / manage releases',()=>location.hash=encodeURIComponent('Releases')));try{const release=await api('/api/desktop/releases');if(number!==requestNumber)return;releaseInfo.textContent=release.current?'Current release · WYRIX '+release.current.version+' · '+fmtBytes(release.current.size):'No active release. Upload and verify a new installer.';}catch(e){releaseInfo.textContent=e.message;}}
+  else releaseInfo.textContent='Private release publishing is available to the configured product owner. Sign in with that account to upload. Existing desktop policy controls remain available.';
   const licensesCard=el('article');licensesCard.append(el('h2','Desktop licenses'),el('p','Create, revoke and review desktop keys in the existing license manager.','muted'),button('Manage keys',()=>show('Licenses')));root.append(licensesCard);
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -459,7 +482,7 @@ async function init() {
     setInterval(async()=>{if(document.hidden)return;try{const latest=await api('/api/me');if(!pages[latest.role])return;const changed=latest.role!==user.role||latest.productOwner!==user.productOwner;user=latest;if(changed){renderNavigation();await show(fromHash());}}catch(e){if(e.status===401)location.reload();}},30000);
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
-    setInterval(() => { if (current && !['Server','Moderation','Licenses','Desktop Control','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
+    setInterval(() => { if (current && !['Server','Moderation','Licenses','Desktop Control','Scripts','Script access','Library','Database','Releases'].includes(current) && !document.hidden) show(current); }, 60000);
   } catch (err) { if (err.status !== 401) $('status').textContent = err.message; }
 }
 $('logout').onclick = async () => {
@@ -467,6 +490,7 @@ $('logout').onclick = async () => {
   catch { await wyrixDialog({title:'Sign out failed',message:'Try again in a moment.',action:'OK',onlyOk:true}); }
 };
 init();
+
 
 
 
