@@ -1,8 +1,9 @@
 const $ = id => document.getElementById(id);
 const pages = {
-  Owner: ['Overview','Moderation','Tickets','Licenses','Desktop Control','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
-  'Star Mod': ['Overview','Moderation','Tickets','Giveaways','Audit logs','Library'],
-  Staff: ['Tickets','Library'],
+  Owner: ['Overview','Server','Moderation','Tickets','Licenses','Desktop Control','Scripts','Script access','Library','Giveaways','Audit logs','Settings'],
+  'Server Owner': ['Overview','Server','Moderation','Tickets','Giveaways','Audit logs','Library'],
+  'Star Mod': ['Overview','Server','Moderation','Tickets','Giveaways','Audit logs','Library'],
+  Staff: ['Server','Tickets','Library'],
   Member: ['Library']
 };
 let user, current, snapshot, updated, requestNumber = 0;
@@ -320,6 +321,53 @@ async function desktopControlPanel(root,number) {
     finally{submit.disabled=false;}
   };
 }
+async function serverPanel(root,n,page) {
+  const server=el('section',undefined,'server-console'), alive=()=>n===requestNumber;
+  const top=el('article',undefined,'server-identity'), metrics=el('div',undefined,'metrics');
+  const status=el('p','Connecting to Discord…','muted'), refresh=button('Refresh',()=>load(true));
+  const header=el('div',undefined,'server-toolbar');header.append(status,refresh);
+  server.append(header,top,metrics);root.append(server);
+  let state, busy=false, lastMember=null;
+  const card=el('article'), search=makeInput('Enter Discord user ID'), result=el('div'), submit=el('button','Find member');
+  search.inputMode='numeric';search.pattern='[0-9]{17,20}';search.required=true;search.maxLength=20;
+  submit.type='submit';const form=el('form',undefined,'server-search');form.append(fieldOf('Discord user ID',search),submit);
+  card.append(el('h2','Member lookup'),el('p','Inspect membership, assigned roles and server permissions.','muted'),form,result);
+  const rolesCard=el('article'), roleFilter=makeInput('Search role name, ID or permission'), filter=makeSelect([['all','All roles'],['admin','Administrator'],['managed','Integration managed'],['staff','Moderation permissions']]);
+  const roleTools=el('div',undefined,'server-toolbar');roleTools.append(roleFilter,filter);const roleList=el('div',undefined,'scroll');
+  rolesCard.append(el('h2','Role hierarchy'),roleTools,roleList);
+  server.append(card);if(page==='Server')server.append(rolesCard);
+  const auditCard=el('article');if(page==='Moderation')server.append(auditCard);
+  const badge=(role)=>{const b=el('span',role.name,'server-role-chip');if(role.color)b.style.borderColor='#'+role.color.toString(16).padStart(6,'0');return b;};
+  function renderRoles(){
+    if(!state)return;const query=roleFilter.value.trim().toLowerCase(), mode=filter.value;
+    const entries=state.roles.filter(r=>(!query||[r.name,r.id,...r.permissions].join(' ').toLowerCase().includes(query))&&(mode==='all'||mode==='admin'&&r.permissions.includes('Administrator')||mode==='managed'&&r.managed||mode==='staff'&&r.permissions.some(p=>['Ban members','Kick members','Timeout members','Manage messages'].includes(p))));
+    const table=el('table'), head=el('thead'), hr=el('tr');for(const v of ['Role','Position','Permissions','Type','Role ID'])hr.append(el('th',v));head.append(hr);table.append(head);const tbody=el('tbody');
+    for(const r of entries){const tr=el('tr'), name=el('td');name.append(badge(r));tr.append(name,el('td',r.position),el('td',r.permissions.join(' · ')||'Standard'),el('td',r.managed?'Integration':r.hoist?'Displayed separately':'Standard'),el('td',r.id,'server-id'));tbody.append(tr);}table.append(tbody);roleList.replaceChildren(el('p',entries.length+' of '+state.roles.length+' roles','muted'),table);
+  }
+  roleFilter.oninput=renderRoles;filter.onchange=renderRoles;
+  function identity(m,label){const wrap=el('div',undefined,'server-person');if(m?.avatar){const img=el('img');img.src=m.avatar;img.alt='';wrap.append(img);}const info=el('div');info.append(el('small',label),el('h2',m?.name||'Unknown'),el('p',m?.id||'Unavailable','muted server-id'));wrap.append(info);return wrap;}
+  function displayMember(data){
+    lastMember=data;const m=data.member;result.replaceChildren(identity(m,m.owner?'Server owner':m.bot?'Bot account':'Server member'));
+    if(m.username)result.append(el('p','@'+m.username,'muted'));const chips=el('div',undefined,'server-chips');for(const id of m.roles){const r=state?.roles.find(x=>x.id===id);chips.append(badge(r||{name:id}));}if(!m.roles.length)chips.append(el('span','No additional roles','muted'));result.append(chips,el('p','Server permissions: '+(m.permissions.join(' · ')||'Standard'),'muted'),el('p','Joined: '+(m.joinedAt?new Date(m.joinedAt).toLocaleString():'Unknown')+' · Timeout: '+(m.timeoutUntil&&Date.parse(m.timeoutUntil)>Date.now()?new Date(m.timeoutUntil).toLocaleString():'None'),'muted'));
+    if(!data.canTimeout){result.append(el('p','Timeout unavailable for this member or your current permissions.','muted'));return;}
+    const actionForm=el('form',undefined,'server-search'), duration=makeSelect([['60','1 minute'],['300','5 minutes'],['600','10 minutes'],['1800','30 minutes'],['3600','1 hour'],['86400','24 hours'],['0','Remove timeout']]), reason=makeInput('Required moderation reason'), action=el('button','Apply'), message=el('p','','muted');reason.required=true;reason.maxLength=240;action.type='submit';actionForm.append(fieldOf('Timeout',duration),fieldOf('Reason',reason),action);result.append(actionForm,message);
+    actionForm.onsubmit=async ev=>{ev.preventDefault();if(!await askConfirm('Confirm moderation',duration.value==='0'?'Remove timeout for '+m.name+'?':'Timeout '+m.name+' for '+duration.selectedOptions[0].textContent+'?','Apply',true))return;action.disabled=true;try{await postJson('/api/server/timeout',{id:m.id,seconds:Number(duration.value),reason:reason.value});if(alive()){displayMember(await api('/api/server/member?id='+encodeURIComponent(m.id)));result.prepend(el('p','Discord confirmed the action.','server-success'));}}catch(e){message.textContent=e.message;}finally{action.disabled=false;}};
+  }
+  form.onsubmit=async ev=>{ev.preventDefault();submit.disabled=true;result.replaceChildren(el('p','Looking up member…','muted'));try{const data=await api('/api/server/member?id='+encodeURIComponent(search.value.trim()));if(alive())displayMember(data);}catch(e){result.replaceChildren(el('p',e.message,'notice'));}finally{submit.disabled=false;}};
+  async function load(manual=false){if(busy||!alive())return;busy=true;refresh.disabled=true;try{
+    const data=await api('/api/server');if(!alive())return;state=data;
+    const guild=identity({name:data.name,id:data.id,avatar:data.icon},'Official Discord server');
+    const owner=identity(data.owner||{id:data.ownerId,name:'Owner profile unavailable'},'Current Discord owner');
+    const viewer=identity(data.viewer,'Your Discord account');top.replaceChildren(guild,owner,viewer);
+    top.append(el('p',data.ownerId===data.productOwnerId?'Discord and WYRIX ownership match.':'Discord server owner and WYRIX product owner are separate.','muted'));
+    metrics.replaceChildren();for(const [label,value] of [['Members (approx.)',data.memberCount],['Online (approx.)',data.onlineCount],['Roles',data.roles.length],['Managed roles',data.roles.filter(r=>r.managed).length]]){const a=el('article');a.append(el('span',label),el('strong',value??'—'));metrics.append(a);}
+    status.textContent='Live Discord data · '+new Date(data.checkedAt).toLocaleTimeString();status.className='server-success';renderRoles();
+    if(manual&&lastMember){try{const fresh=await api('/api/server/member?id='+encodeURIComponent(lastMember.member.id));if(alive())displayMember(fresh);}catch(e){if(alive())result.replaceChildren(el('p',e.message,'notice'));}}
+    if(page==='Moderation'){try{const snap=await api('/api/data');if(!alive())return;auditCard.replaceChildren(el('h2','Recent moderation events'),el('p',snap.updated?'Last bot sync · '+new Date(snap.updated).toLocaleString():'Bot snapshot unavailable','muted'));const entries=(snap.data.audit||[]).filter(x=>/ban|kick|timeout|warn|clear|moder/i.test(String(x.action||'')));const table=el('table');const hr=el('tr');for(const k of ['Time','Action','Actor','Details'])hr.append(el('th',k));table.append(hr);for(const x of entries){const tr=el('tr');for(const k of ['time','action','actor','detail'])tr.append(el('td',x[k]??'—'));table.append(tr);}if(entries.length){const sc=el('div',undefined,'scroll');sc.append(table);auditCard.append(sc);}else auditCard.append(el('p','No moderation events in the latest snapshot.','muted'));}catch(e){auditCard.replaceChildren(el('h2','Recent moderation events'),el('p',e.message,'muted'));}}
+  }catch(e){if(alive()){status.textContent='Live refresh failed · '+e.message;status.className='notice';if(!state||e.message.includes('Access denied')){state=null;top.replaceChildren(el('p','Discord data unavailable.','muted'));metrics.replaceChildren();roleList.replaceChildren();result.replaceChildren();}}}finally{busy=false;refresh.disabled=false;}}
+  await load();const interval=setInterval(()=>{if(!alive()){clearInterval(interval);return;}if(!document.hidden)load();},30000);
+}
+
 async function show(p) {
   if (!user || !pages[user.role].includes(p)) return;
   current = p; const n = ++requestNumber;
@@ -332,6 +380,7 @@ async function show(p) {
   const root = $('content'); root.replaceChildren();
   root.append(el('p','Loading…','muted'));
   try {
+    if (p === 'Server' || p === 'Moderation') { root.replaceChildren(); await serverPanel(root,n,p); return; }
     if (p === 'Desktop Control') { root.replaceChildren(); await desktopControlPanel(root,n); return; }
     if (p === 'Licenses') { root.replaceChildren(); await licenses(root,n); return; }
     if (p === 'Scripts') { root.replaceChildren(); await scriptsStudio(root,n); return; }
@@ -358,10 +407,6 @@ async function show(p) {
       root.append(grid); rows(root,snapshot.overview,'No bot overview received.');
       root.append(button('Refresh', () => show(p))); return;
     }
-    if (p === 'Moderation') {
-      const entries = (snapshot.audit || []).filter(x => /ban|kick|timeout|warn|clear|moder/i.test(String(x.action || '')));
-      rows(root,entries,'No moderation events in the latest bot snapshot.'); return;
-    }
     const key = p === 'Audit logs' ? 'audit' : p.toLowerCase();
     rows(root,snapshot[key] || [], updated ? 'No records in the latest snapshot.' : 'Waiting for bot synchronization.');
   } catch (err) {
@@ -373,6 +418,11 @@ function fromHash() {
   let p; try { p = decodeURIComponent(location.hash.slice(1)); } catch {}
   return pages[user.role].includes(p) ? p : pages[user.role][0];
 }
+function renderNavigation(){
+  $('nav').replaceChildren();$('role').textContent=user.role+' ACCESS';$('profile').textContent=user.name;
+  if(user.roleStatus==='unavailable')$('profile').append(el('p','Discord roles unavailable. Staff features are locked.','muted'));
+  for(const p of pages[user.role]){const a=el('a',p);a.href='#'+encodeURIComponent(p);$('nav').append(a);}
+}
 async function init() {
   try {
     user = await api('/api/me');
@@ -380,12 +430,11 @@ async function init() {
     $('login').hidden = true; $('workspace').hidden = false;
     $('profile').textContent = user.name; $('role').textContent = user.role + ' ACCESS';
     if(user.roleStatus==='unavailable')$('profile').append(el('p','Discord roles unavailable. Staff features are locked.','muted'));
-    for (const p of pages[user.role]) {
-      const a = el('a',p); a.href = '#' + encodeURIComponent(p); $('nav').append(a);
-    }
+    renderNavigation();
+    setInterval(async()=>{if(document.hidden)return;try{const latest=await api('/api/me');if(!pages[latest.role])return;const changed=latest.role!==user.role;user=latest;if(changed){renderNavigation();await show(fromHash());}}catch(e){if(e.status===401)location.reload();}},30000);
     addEventListener('hashchange', () => show(fromHash()));
     await show(fromHash());
-    setInterval(() => { if (current && !['Licenses','Desktop Control','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
+    setInterval(() => { if (current && !['Server','Moderation','Licenses','Desktop Control','Scripts','Script access','Library'].includes(current) && !document.hidden) show(current); }, 60000);
   } catch (err) { if (err.status !== 401) $('status').textContent = err.message; }
 }
 $('logout').onclick = async () => {
@@ -393,4 +442,5 @@ $('logout').onclick = async () => {
   catch { await wyrixDialog({title:'Sign out failed',message:'Try again in a moment.',action:'OK',onlyOk:true}); }
 };
 init();
+
 
