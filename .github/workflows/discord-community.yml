@@ -1,0 +1,29 @@
+name: Discord community integration
+
+on:
+  push:
+    paths:
+      - "integrations/discord/**"
+      - "INTEGRATION.md"
+      - ".github/workflows/discord-community.yml"
+  pull_request:
+    paths:
+      - "integrations/discord/**"
+      - "INTEGRATION.md"
+      - ".github/workflows/discord-community.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check integration syntax
+        run: |
+          node --check integrations/discord/community.cjs
+          node --check integrations/discord/wyrix-cloud.cjs
+      - name: Run community integration tests
+        run: node --test integrations/discord/community.test.cjs
