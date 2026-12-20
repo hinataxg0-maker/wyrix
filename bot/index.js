@@ -2,6 +2,7 @@ import 'dotenv/config';
 import {readFileSync} from 'node:fs';
 import {parse} from 'dotenv';
 import cloud from './wyrix-cloud.cjs';
+import community from './community.cjs';
 import {call as licenseCall,licenseMode} from './license-store.js';
 import {Events,Client,GatewayIntentBits,PermissionFlagsBits as P,SlashCommandBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ChannelType,EmbedBuilder} from 'discord.js';
 import cfg from './config.cjs';
@@ -29,7 +30,11 @@ const selectedAuth=selectDiscordToken(e,localEnv);
 e.DISCORD_TOKEN=selectedAuth.token;
 console.log('[WYRIX auth] Selected source:',selectedAuth.source);
 for(const k of ['DISCORD_TOKEN','CLIENT_ID','GUILD_ID','OWNER_ID']) if(!e[k]) throw Error(`Missing ${k}`);
-const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers]});
+const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildMessages]});
+const rawCommunityGuildIds=(e.WYRIX_COMMUNITY_GUILD_IDS||'857706252799574017').split(',').map(id=>id.trim()).filter(Boolean);
+if(rawCommunityGuildIds.some(id=>!/^\\d{17,20}$/.test(id)))throw Error('Invalid WYRIX_COMMUNITY_GUILD_IDS');
+const communityGuildIds=new Set(rawCommunityGuildIds);
+const communityCommandNames=new Set(community.commands.map(command=>command.name));
 const mode=licenseMode(e);
 const dashboardSyncEnabled=mode==='cloud'||e.WYRIX_DASHBOARD_SYNC==='true'||Boolean(e.SYNC_SECRET||e.WYRIX_BOT_SERVICE_SECRET);
 if(dashboardSyncEnabled)config(e);
@@ -92,7 +97,7 @@ command('warnings','View member warnings',P.ModerateMembers,[user],async i=>{
 });
 const cooldown=new Map();
 command('ai','Ask WYRIX AI',null,[str('question','Question')],async i=>{if(!e.OPENAI_API_KEY)throw Error('AI is not configured.');if(Date.now()-(cooldown.get(i.user.id)||0)<30000)throw Error('Please wait 30 seconds.');cooldown.set(i.user.id,Date.now());const ai=new OpenAI({apiKey:e.OPENAI_API_KEY});const r=await ai.responses.create({model:e.OPENAI_MODEL||'gpt-4.1-mini',input:i.options.getString('question').slice(0,2000),max_output_tokens:400});await say(i,r.output_text.slice(0,1900)||'No response.');});
-client.on('interactionCreate',async i=>{if(i.guildId!==e.GUILD_ID||(!i.isChatInputCommand()&&!i.isButton()&&!isAltComponent(i)&&!isLicenseComponent(i)))return;try{if(mode==='cloud'&&await cloud.handleInteraction(i))return;if(isLicenseComponent(i)){await handleLicenseComponent(i);return;}if(isAltComponent(i)){await handleAltComponent(i);return;}await i.deferReply({flags:64});if(i.isChatInputCommand()){const h=handlers.get(i.commandName);if(!h){await say(i,'Command unavailable.');return;}if(h.permission&&(!isStaff(i,e)||!i.memberPermissions?.has(h.permission)))throw Error('Permission denied.');await h.fn(i);return;}switch(i.customId){case 'verify':{const role=await i.guild.roles.fetch(e.VERIFIED_ROLE_ID);if(!role||role.id===i.guild.id||role.managed||!role.editable||role.permissions.bitfield!==0n||[e.OWNER_ROLE_ID,e.STAR_MOD_ROLE_ID,e.STAFF_ROLE_ID,e.SUPPORT_ROLE_ID].includes(role.id))throw Error('Unsafe or missing verification role.');await i.member.roles.add(role);await say(i,'Verified.');break;}case 'ticket':{await ticketGate(i.guildId+':'+i.user.id,async()=>{
+client.on('interactionCreate',async i=>{const communityInteraction=Boolean(i.guildId&&communityGuildIds.has(i.guildId)&&((i.isChatInputCommand?.()&&communityCommandNames.has(i.commandName))||(i.isButton?.()&&i.customId?.startsWith('wyrix:role:'))));if(communityInteraction&&await community.handleInteraction(i,db))return;if(i.guildId!==e.GUILD_ID||(!i.isChatInputCommand()&&!i.isButton()&&!isAltComponent(i)&&!isLicenseComponent(i)))return;try{if(mode==='cloud'&&await cloud.handleInteraction(i))return;if(isLicenseComponent(i)){await handleLicenseComponent(i);return;}if(isAltComponent(i)){await handleAltComponent(i);return;}await i.deferReply({flags:64});if(i.isChatInputCommand()){const h=handlers.get(i.commandName);if(!h){await say(i,'Command unavailable.');return;}if(h.permission&&(!isStaff(i,e)||!i.memberPermissions?.has(h.permission)))throw Error('Permission denied.');await h.fn(i);return;}switch(i.customId){case 'verify':{const role=await i.guild.roles.fetch(e.VERIFIED_ROLE_ID);if(!role||role.id===i.guild.id||role.managed||!role.editable||role.permissions.bitfield!==0n||[e.OWNER_ROLE_ID,e.STAR_MOD_ROLE_ID,e.STAFF_ROLE_ID,e.SUPPORT_ROLE_ID].includes(role.id))throw Error('Unsafe or missing verification role.');await i.member.roles.add(role);await say(i,'Verified.');break;}case 'ticket':{await ticketGate(i.guildId+':'+i.user.id,async()=>{
  const previous=db.prepare('SELECT channel FROM tickets WHERE user=? AND guild=?').get(i.user.id,i.guildId);
  if(previous){
   try{const existing=await i.guild.channels.fetch(previous.channel);if(existing){await say(i,'You already have a ticket: <#'+previous.channel+'>');return;}}
@@ -118,6 +123,8 @@ client.on('guildMemberAdd',async m=>{if(m.guild.id!==e.GUILD_ID||!e.WELCOME_CHAN
 client.on(Events.ChannelDelete,c=>{if(c.guildId===e.GUILD_ID)db.prepare('DELETE FROM tickets WHERE channel=? AND guild=?').run(c.id,e.GUILD_ID);});
 client.once(Events.ClientReady,async()=>{
  console.log('WYRIX bot online');
+ community.attach(client,db);
+ console.log('WYRIX community relay enabled for target guilds:',[...communityGuildIds].join(', '));
  startGameUpdates(client);
  if(dashboardSyncEnabled)syncModule.startDashboardSync(client,db,e);
  else console.log('WYRIX license mode: local; dashboard sync disabled');
@@ -135,6 +142,19 @@ client.once(Events.ClientReady,async()=>{
   }
   console.log('WYRIX commands registered:',registeredCount,'/',commands.length);
  }catch(err){console.warn('Command registration failed:',err.code||'error');}
+ for(const guildId of communityGuildIds){
+  try{
+   const registered=await client.application.commands.fetch({guildId});
+   const byName=new Map(registered.map(x=>[x.name,x]));
+   let registeredCount=0;
+   for(const definition of community.commands){
+    const existing=byName.get(definition.name);
+    try{if(existing)await client.application.commands.edit(existing.id,definition,guildId);else await client.application.commands.create(definition,guildId);registeredCount++;}
+    catch(err){console.warn('Community command registration failed:',guildId,definition.name,err.code||'error');}
+   }
+   console.log('WYRIX community commands registered:',registeredCount,'/',community.commands.length,'in',guildId);
+  }catch(err){console.warn('WYRIX community guild unavailable for command registration:',guildId,err.code||'error');}
+ }
  let busy=false;
  const tick=async()=>{if(busy)return;busy=true;try{await finishGiveaways(client,db,e.GUILD_ID);}catch{console.warn('Giveaway loop failed');}finally{busy=false;}};
  setInterval(tick,15000).unref();void tick();
