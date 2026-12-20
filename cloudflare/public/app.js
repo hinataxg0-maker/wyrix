@@ -494,3 +494,23 @@ init();
 
 
 
+
+
+// WYRIX Hub runtime status and loader copy.
+const publicLoaderStatus = document.querySelector('[data-loader-status]');
+if (publicLoaderStatus) {
+  fetch('/loader', { method: 'HEAD', cache: 'no-store' })
+    .then(response => { publicLoaderStatus.textContent = response.ok ? 'WYRIX RUNTIME ONLINE' : 'RUNTIME AWAITING PUBLISHED SCRIPT'; })
+    .catch(() => { publicLoaderStatus.textContent = 'RUNTIME STATUS UNAVAILABLE'; });
+}
+const publicCopyButton = document.querySelector('[data-copy-loader]');
+if (publicCopyButton) {
+  publicCopyButton.addEventListener('click', async () => {
+    const command = document.getElementById('loader-code')?.textContent?.trim();
+    if (!command) return;
+    const original = publicCopyButton.textContent;
+    try { await navigator.clipboard.writeText(command); publicCopyButton.textContent = 'COPIED'; }
+    catch { publicCopyButton.textContent = 'SELECT THE CODE'; }
+    setTimeout(() => { publicCopyButton.textContent = original; }, 1800);
+  });
+}
