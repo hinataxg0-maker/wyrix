@@ -36,6 +36,14 @@ The community integration is wired into the existing bot entry point. It does no
 
 Set `WYRIX_COMMUNITY_GUILD_IDS=857706252799574017` (comma-separated if more than one destination server is used). The bot registers `/wyrix-roles` and `/wyrix-watch` in each listed destination guild. These commands are separate from the main WYRIX `GUILD_ID`, so the community server does not need to be the bot's primary management server.
 
+
+
+Invite links for the existing application (Client ID from the bot configuration):
+- Destination server permissions (Manage Roles, View Channel, Send Messages, Embed Links, Read Message History): https://discord.com/oauth2/authorize?client_id=1575864372893458522&permissions=268520448&scope=bot%20applications.commands
+- Source server permissions (View Channel, Read Message History): https://discord.com/oauth2/authorize?client_id=1575864372893458522&permissions=66560&scope=bot%20applications.commands
+
+Use the destination link only for the self-role server, and the source link for each game server. Discord will ask an administrator to authorize adding the bot to each server. These links do not bypass membership or channel overwrites.
+
 1. Invite the existing bot application to the destination server `857706252799574017` and source servers `1549978190766674000` and `664957803210866691`. A bot token cannot grant access to a server the bot has not joined; do not use a personal-account token or self-bot.
 2. In the destination server, grant the bot Manage Roles, View Channel, Send Messages and Embed Links. Move the bot's highest role above the five notification roles. In source servers, grant View Channel and Read Message History in the watched channels. Enable the Guild Messages gateway intent; Message Content intent is not needed because relays only post source message links.
 3. Run `/wyrix-roles setup` in destination channel `1517938418405871656` to create the Updates, Events, Giveaways, News and Media roles plus the self-service button panel. Members press a button to add or remove their own role.
