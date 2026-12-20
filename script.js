@@ -202,3 +202,14 @@ if (loaderCopyButton) {
     window.setTimeout(() => { loaderCopyButton.textContent = originalLabel; }, 1800);
   });
 }
+
+
+// WYRIX Hub: check the configured public loader endpoint without displaying source.
+const runtimeStatus = document.querySelector('[data-runtime-status]');
+if (runtimeStatus) {
+  fetch('/loader', { method: 'HEAD', cache: 'no-store' })
+    .then(response => {
+      runtimeStatus.textContent = response.ok ? 'WYRIX loader operational' : 'Loader awaiting publication';
+    })
+    .catch(() => { runtimeStatus.textContent = 'Loader status unavailable'; });
+}
