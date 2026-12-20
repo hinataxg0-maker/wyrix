@@ -1,0 +1,29 @@
+name: WYRIX bot tests
+
+on:
+  push:
+    branches: [wyrix-bot-integration-fix]
+    paths:
+      - "bot/**"
+      - ".github/workflows/wyrix-bot.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - ".github/workflows/wyrix-bot.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: bot/package-lock.json
+      - run: npm ci
+      - run: npm test
