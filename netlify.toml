@@ -3,6 +3,12 @@
   functions = "netlify/functions"
 
 [[redirects]]
+  from = "/loader"
+  to = "https://wyrixx.hinataxg0.workers.dev/s/wyrixhub"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/hub/:slug"
   to = "/.netlify/functions/public-hub?slug=:slug"
   status = 200
