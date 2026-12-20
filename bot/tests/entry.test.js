@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Client,Events,PermissionFlagsBits as P} from 'discord.js';
+import {Client,Events,GatewayIntentBits,PermissionFlagsBits as P} from 'discord.js';
 Object.assign(process.env,{DISCORD_TOKEN:'test-only',CLIENT_ID:'test',GUILD_ID:'guild',OWNER_ID:'owner',OWNER_ROLE_ID:'owner-role',STAFF_ROLE_ID:'staff-role',STAR_MOD_ROLE_ID:'star-role',WYRIX_SITE:'https://wyrixx.hinataxg0.workers.dev',SYNC_SECRET:'a'.repeat(64),WYRIX_DB_PATH:':memory:'});
 let client;
 const login=Client.prototype.login;
@@ -8,6 +8,11 @@ Client.prototype.login=async function(){client=this;return 'test';};
 let entry;
 try{entry=await import('../index.js');}finally{Client.prototype.login=login;}
 const {db}=await import('../db.js');
+test('entrypoint enables guild message events for the community relay',()=>{
+ assert.ok(client.options.intents.has(GatewayIntentBits.GuildMessages));
+ assert.ok(!client.options.intents.has(GatewayIntentBits.MessageContent));
+});
+
 test('entrypoint registers handler and enforces staff and owner permission',async()=>{
  let reply, deferred;
  const member=(id,roles=[])=>({id,roles:{cache:new Set(roles),highest:{position:10}}});
