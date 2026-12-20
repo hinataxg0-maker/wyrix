@@ -1,29 +1,40 @@
-# WYRIX V6 — existing Cloudflare Worker
+# WYRIX V6 — Cloudflare Worker and WYRIX Hub
 
-This is the existing `wyrixx` Cloudflare Worker. Its root now serves the public **WYRIX Hub** landing page and the authenticated Discord operations dashboard. The public landing page and dashboard share the same Worker origin; signing in hides the public landing page and opens the existing role-gated workspace.
+The existing `wyrixx` Worker serves the public WYRIX Hub and its authenticated Discord operations dashboard.
 
-## Existing hosting
+## Public addresses
 
-- WYRIX Hub + Discord operations dashboard: `https://wyrixx.hinataxg0.workers.dev`
-- Public custom-domain loader: `https://WYRIX.online/loader` (requires the domain to be routed to the existing Netlify proxy or Worker).
-- The separate Netlify creator portal remains available from the repository's root build; this Worker change does not remove it.
-- This Worker keeps the existing D1 databases, bot role checks, OAuth session, desktop API and encrypted secrets. Do not create a replacement Worker or database.
+- Primary website: `https://WYRIX.online/`
+- Stable loader: `https://WYRIX.online/loader`
+- Compatibility hostname: `https://wyrixx.hinataxg0.workers.dev/`
+
+Cloudflare attaches `wyrix.online` to this existing Worker as a Custom Domain. The existing `workers.dev` hostname remains accepted for older desktop clients and existing integrations during the domain transition.
 
 ## Worker routes
 
-- `/`: public WYRIX Hub; after Discord sign-in, the existing management dashboard is shown.
-- `/api/login` and `/api/callback`: existing Discord OAuth flow.
-- `/api/me`, `/api/data`, `/api/logout`: existing authenticated dashboard APIs.
+- `/`: public WYRIX Hub; after Discord sign-in, the existing role-gated management dashboard is shown.
+- `/api/login` and `/api/callback`: Discord OAuth on the same hostname the user opened.
+- `/api/me`, `/api/data`, `/api/logout`: authenticated dashboard APIs.
 - `/loader`: stable public alias for the published `wyrixhub` script project.
 - `/s/<slug>` and `/raw/<slug>.lua`: existing public script delivery routes.
 - Existing desktop installer, release, moderation, server, script access and license routes remain in place.
 
-The `/loader` alias only returns source when the `wyrixhub` project has a published version and its access mode is public. It uses the existing script records in D1; this change does not create or overwrite script source.
+The Worker allows only these exact origins: `https://wyrix.online`, the existing `https://wyrixx.hinataxg0.workers.dev`, and the exact origin in `BASE_URL` if configured. OAuth callback URLs are generated from the same allowed origin used to start login. This keeps old desktop traffic working while new website visits use the custom domain.
+
+## Discord OAuth2 configuration
+
+In the Discord Developer Portal, keep the existing redirect URI and add this additional redirect URI:
+
+`https://wyrix.online/api/callback`
+
+The existing `workers.dev` callback should remain registered for older clients and active links.
+
+## Loader requirements
+
+The `/loader` alias only returns source when the `wyrixhub` project has a published version and its access mode is public. It uses the existing script records in D1 and does not create or overwrite script source.
 
 ## Deployment
 
-The existing Worker Build should use `cloudflare` as its build root and `npx wrangler deploy` as its deploy command. If builds are not connected to this GitHub repository, publish this directory to the existing Worker with Wrangler. Preserve the current Worker bindings and encrypted secrets, including `CLIENT_SECRET`, `DISCORD_TOKEN`, and `SYNC_SECRET`.
+The existing Worker Build should use `cloudflare` as its build root and `npx wrangler deploy` as its deploy command. The Wrangler config now declares `wyrix.online` as a Custom Domain for the existing `wyrixx` Worker. Cloudflare must have an active `wyrix.online` zone in this account. Custom Domain setup creates the DNS record and TLS certificate; a hostname with an existing conflicting DNS record or a zone outside this Cloudflare account must be reconciled first.
 
-The Worker keeps the existing D1 bindings in `wrangler.toml`. This UI update does not change the D1 schema, reset sessions, rotate credentials, restart the Discloud bot or alter key records.
-
-Register the existing production callback URL (`https://<production-host>/api/callback`) in Discord OAuth2 Redirects and keep `BASE_URL` set to the exact Worker origin used for sign-in.
+Preserve the current Worker bindings and encrypted secrets, including `CLIENT_SECRET`, `DISCORD_TOKEN`, and `SYNC_SECRET`. This domain change does not create a replacement Worker or database, change D1 schema, reset sessions, rotate credentials, restart the Discloud bot or alter key records.
