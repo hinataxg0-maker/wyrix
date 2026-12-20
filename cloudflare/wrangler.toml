@@ -25,3 +25,7 @@ STAFF_ROLE_ID = "1575990822426648678"
 binding = "DESKTOP_FILES"
 database_name = "wyrix-desktop-files"
 database_id = "0e51ea27-5f5d-46b3-bc42-92e419181967"
+
+[[routes]]
+pattern = "wyrix.online"
+custom_domain = true
