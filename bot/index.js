@@ -32,7 +32,7 @@ console.log('[WYRIX auth] Selected source:',selectedAuth.source);
 for(const k of ['DISCORD_TOKEN','CLIENT_ID','GUILD_ID','OWNER_ID']) if(!e[k]) throw Error(`Missing ${k}`);
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildMessages]});
 const rawCommunityGuildIds=(e.WYRIX_COMMUNITY_GUILD_IDS||'857706252799574017').split(',').map(id=>id.trim()).filter(Boolean);
-if(rawCommunityGuildIds.some(id=>!/^\\d{17,20}$/.test(id)))throw Error('Invalid WYRIX_COMMUNITY_GUILD_IDS');
+if(rawCommunityGuildIds.some(id=>!/^\d{17,20}$/.test(id)))throw Error('Invalid WYRIX_COMMUNITY_GUILD_IDS');
 const communityGuildIds=new Set(rawCommunityGuildIds);
 const communityCommandNames=new Set(community.commands.map(command=>command.name));
 const mode=licenseMode(e);
