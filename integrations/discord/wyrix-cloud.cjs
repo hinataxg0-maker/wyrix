@@ -1,5 +1,6 @@
 'use strict';
 // Register these JSON definitions alongside the bot's existing slash commands.
+const community=require('./community.cjs');
 const commands=[
  {name:'download',description:'Download WYRIX Desktop com sua key',type:1},
  {name:'reset-hwid',description:'Solicitar reset de HWID da sua licença WYRIX',type:1},
@@ -69,7 +70,8 @@ async function handleDownload(i,api=call,site=()=>config().origin){
  }catch(e){await i.editReply({content:errorMessages[e.message]||'Não foi possível liberar o download. Tente novamente.',components:[],allowedMentions:{parse:[]}});}
  return true;
 }
-async function handleInteraction(i){
+async function handleInteraction(i,db){
+ if(await community.handleInteraction(i,db))return true;
  if(await handleDownload(i))return true;
  if(i.isChatInputCommand?.()&&i.commandName==='reset-hwid'){
   await i.deferReply({flags:64});
@@ -101,4 +103,4 @@ async function handleInteraction(i){
  }
  return true;
 }
-module.exports={commands,handleInteraction,handleDownload,call};
+module.exports={commands:[...commands,...community.commands],handleInteraction,handleDownload,call,attachCommunity:community.attach};
