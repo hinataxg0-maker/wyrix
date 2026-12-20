@@ -32,7 +32,7 @@ The old optional local Express dashboard source is retained for reference but no
 
 ## Discord channel access
 
-The bot-side channel relay is disabled in this release. Keep `WYRIX_COMMUNITY_GUILD_IDS` blank. The desktop app uses user-authorized native Discord RPC for its channel workflow; no personal-account token or self-bot is used.
+The bot-side channel relay is disabled in this release. Keep `WYRIX_ENABLE_COMMUNITY_RELAY=false` and `WYRIX_COMMUNITY_GUILD_IDS` blank; stale channel IDs alone cannot start the relay. The desktop app uses user-authorized native Discord RPC for its channel workflow; no personal-account token or self-bot is used.
 
 
 ## Tests
