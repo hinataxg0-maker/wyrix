@@ -8,7 +8,7 @@ The existing `wyrixx` Worker serves the public WYRIX Hub and its authenticated D
 - Stable loader: `https://WYRIX.online/loader`
 - Compatibility hostname: `https://wyrixx.hinataxg0.workers.dev/`
 
-Cloudflare attaches `wyrix.online` to this existing Worker as a Custom Domain. The existing `workers.dev` hostname remains accepted for older desktop clients and existing integrations during the domain transition.
+Cloudflare attaches `wyrix.online` to this existing Worker as a Custom Domain. The Wrangler configuration explicitly sets `workers_dev = true` so the compatibility hostname `wyrixx.hinataxg0.workers.dev` stays enabled alongside the custom domain; without this setting, adding a `routes` entry can disable the `workers.dev` route on deploy. Keep both hostnames while repairing the custom-domain certificate/DNS.
 
 ## Worker routes
 
