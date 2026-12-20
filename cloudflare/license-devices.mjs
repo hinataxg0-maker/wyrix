@@ -29,7 +29,7 @@ export async function verifyDevice(e,user,sessionToken,device){
  return !!row;
 }
 export async function issueDownload(e,user,licenseId,origin,version){
- if(!idPattern.test(user)||!(/^[a-f0-9]{32}$/.test(licenseId))||!/^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/.test(version||''))return null;
+ if(!idPattern.test(user)||!(/^[a-f0-9]{32}$/.test(licenseId))||!/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version||''))return null;
  await ensureDeviceSchema(e);await ensureOwnerDb(e);
  const token=random(),digest=await hash(token),now=Date.now(),expires=now+grantLifetime;
  const row=await q(e,`INSERT INTO wx_desktop_download_grants(user_id,license_id,token_hash,expires)
