@@ -29,6 +29,20 @@ Use `/license-panel` to publish a public customer panel; `/license` opens a priv
 
 The old optional local Express dashboard source is retained for reference but no longer started by the bot: it had its own disconnected license table. Cloudflare is the shared dashboard and license authority. Existing local license rows are not automatically converted; coordinate migration separately if needed. Roblox updates are universe-level, polled every 10 seconds, with backoff after rate limits. They do not identify which individual place changed within a universe.
 
+
+## Community roles and cross-server notifications
+
+The community integration is wired into the existing bot entry point. It does not replace the existing moderation, tickets, giveaways, license, Roblox update or dashboard handlers.
+
+Set `WYRIX_COMMUNITY_GUILD_IDS=857706252799574017` (comma-separated if more than one destination server is used). The bot registers `/wyrix-roles` and `/wyrix-watch` in each listed destination guild. These commands are separate from the main WYRIX `GUILD_ID`, so the community server does not need to be the bot's primary management server.
+
+1. Invite the existing bot application to the destination server `857706252799574017` and source servers `1549978190766674000` and `664957803210866691`. A bot token cannot grant access to a server the bot has not joined; do not use a personal-account token or self-bot.
+2. In the destination server, grant the bot Manage Roles, View Channel, Send Messages and Embed Links. Move the bot's highest role above the five notification roles. In source servers, grant View Channel and Read Message History in the watched channels. Enable the Guild Messages gateway intent; Message Content intent is not needed because relays only post source message links.
+3. Run `/wyrix-roles setup` in destination channel `1517938418405871656` to create the Updates, Events, Giveaways, News and Media roles plus the self-service button panel. Members press a button to add or remove their own role.
+4. Run `/wyrix-watch add` in the destination server for each source. Source 1: server `1549978190766674000`, channel `1550173355263533136`. Source 2: server `664957803210866691`, channel `771114594290237480`. Choose the notification category and destination channel for each route. Use `/wyrix-watch list` to verify and `/wyrix-watch remove` to stop a route.
+
+The bot relays each new source post as a Discord message link and mentions only the selected notification role. It does not scrape private content, and it will not receive events from source servers until it is a member with channel access. The first supplied channel is the self-role panel destination; choose a separate updates/events channel for notifications if you do not want relays mixed into the role panel.
+
 ## Tests
 
 `npm test` uses local in-memory SQLite and mock Discord/Roblox/Worker responses; no credentials or Discord server mutations are needed. Live Discloud, OAuth, Cloudflare D1, and actual roles still require smoke tests on the real hosts.
