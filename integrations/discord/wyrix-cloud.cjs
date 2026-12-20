@@ -64,8 +64,9 @@ async function handleDownload(i,api=call,site=()=>config().origin){
   const key=i.fields.getTextInputValue('key').trim();
   const result=await api({action:'download',actorId:i.user.id,key});
   const u=new URL(result.url);
-  if(u.origin!==site()||u.pathname!=='/download'||!/^([a-f0-9]{64})$/.test(u.searchParams.get('grant')||'')||!Number.isFinite(result.expires_at))throw Error('invalid-response');
-  const version=/^\d+\.\d+\.\d+$/.test(result.release?.version||'')?' · '+result.release.version:'';
+  const releaseVersion=String(result.release?.version||'');
+  if(u.origin!==site()||u.pathname!=='/download'||!/^([a-f0-9]{64})$/.test(u.searchParams.get('grant')||'')||!/^\d+\.\d+\.\d+$/.test(releaseVersion)||u.searchParams.get('version')!==releaseVersion||!Number.isFinite(result.expires_at))throw Error('invalid-response');
+  const version=' · '+releaseVersion;
   await i.editReply({content:'Licença validada. Download privado'+version+'. O link expira <t:'+Math.floor(result.expires_at)+':R>. Não compartilhe o link.',components:[{type:1,components:[{type:2,style:5,label:'Baixar WYRIX',url:u.href}]}],allowedMentions:{parse:[]}});
  }catch(e){await i.editReply({content:errorMessages[e.message]||'Não foi possível liberar o download. Tente novamente.',components:[],allowedMentions:{parse:[]}});}
  return true;
