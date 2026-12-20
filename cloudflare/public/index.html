@@ -1,2 +1,150 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WYRIX | Metallic Control Center</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head><body><article class="login" id="login"><img class="hero-logo" src="/assets/logo.webp" alt="WYRIX"><h1>WYRIX</h1><p class="muted">METALLIC CONTROL CENTER</p><h2>Sign in</h2><p>WYRIX uses your Discord account. There's no password to create.</p><a class="button" style="display:block;text-align:center;margin:30px 0" href="/api/login">Continue with Discord</a><article><b>What Discord shares with us</b><p>✓ Your Discord ID, username and avatar.</p><p>✓ Membership and roles in our official server.</p><p class="muted">WYRIX records license status, app version and authenticated access times for account administration. It does not request passwords or expose session tokens.</p></article><p id="status" role="status"></p><a class="portal-link" href="https://startling-hummingbird-797153.netlify.app/">Open WYRIX public portal ↗</a></article><div id="workspace" hidden><aside><div class="brand"><img src="/assets/logo.webp" alt=""><h1>WYRIX</h1></div><small>METALLIC CONTROL CENTER</small><nav id="nav"></nav><a class="portal-link" href="https://startling-hummingbird-797153.netlify.app/" target="_blank" rel="noopener noreferrer">Creator portal ↗</a><p id="profile"></p><button id="logout">Sign out</button></aside><main><header><div><small>WORKSPACE / MANAGEMENT</small><h2 id="heading">Overview</h2></div><small class="owner" id="role"></small></header><article class="hero"><small class="eyebrow">WYRIX / COMMAND CENTER</small><h2>Everything under control.</h2><p class="muted" id="detail"></p></article><div id="content"></div></main></div></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080a0d">
+  <meta name="description" content="WYRIX Hub — scripts, licenses and control for Roblox creators.">
+  <title>WYRIX Hub — Script Ecosystem</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<div class="public-hub login" id="login">
+  <header class="hub-header">
+    <a class="hub-brand" href="#home"><span class="hub-mark">W</span><span>WYRIX<small>HUB</small></span></a>
+    <nav class="hub-nav" aria-label="Main navigation">
+      <a href="#pricing">Pricing</a><a href="#features">Features</a><a href="#scripts">Scripts</a><a href="#loader">Loader</a>
+    </nav>
+    <a class="hub-login" href="/api/login">Open Dashboard <span>↗</span></a>
+  </header>
 
+  <main class="hub-main">
+    <section class="hub-hero" id="home">
+      <div class="hub-hero-copy">
+        <div class="hub-status"><span class="hub-dot"></span><span data-loader-status>CHECKING WYRIX RUNTIME…</span></div>
+        <small class="hub-kicker">WYRIX HUB <i>/</i> SCRIPT ECOSYSTEM</small>
+        <h1>WYRIX Hub<span>.</span><br><em>Built for your game.</em></h1>
+        <p class="hub-lead">Roblox scripts, controlled access and versioned releases. Your script library, licenses and account tools — connected in one metallic workspace.</p>
+        <div class="hub-actions">
+          <a class="hub-primary" href="#scripts">Explore scripts <b>↘</b></a>
+          <a class="hub-secondary" href="/api/login">Open Dashboard <b>↗</b></a>
+        </div>
+        <div class="hub-proof">
+          <div><b>01</b><span>LICENSE<br>CONTROL</span></div>
+          <div><b>02</b><span>VERSIONED<br>RELEASES</span></div>
+          <div><b>03</b><span>DISCORD<br>IDENTITY</span></div>
+        </div>
+      </div>
+      <div class="hub-hero-art" aria-label="WYRIX Hub metallic control panel">
+        <div class="hub-grid"></div><div class="hub-orbit hub-orbit-one"></div><div class="hub-orbit hub-orbit-two"></div>
+        <article class="hub-metal-card">
+          <div class="hub-card-top"><span><i></i> WYRIX / HUB CORE</span><span>V6 / 2026</span></div>
+          <div class="hub-emblem">W</div>
+          <div class="hub-card-title">WYRIX<span>HUB</span></div>
+          <div class="hub-card-caption">SCRIPT CONTROL SYSTEM</div>
+          <div class="hub-card-rule"></div>
+          <div class="hub-card-stats">
+            <div><small>AUTH</small><b>DISCORD</b></div>
+            <div><small>ACCESS</small><b>LICENSED</b></div>
+            <div><small>DELIVERY</small><b>VERSIONED</b></div>
+          </div>
+          <div class="hub-card-foot"><span>METALLIC SERIES</span><span>WY / 001</span></div>
+        </article>
+        <div class="hub-floating-label">WYRIX<br><small>CREATOR ACCESS</small></div>
+      </div>
+      <div class="hub-hero-foot"><span>CONTROL YOUR SCRIPTS</span><span>ROBLOX / LUAU</span><span>WYRIX HUB</span></div>
+    </section>
+
+    <section class="hub-section" id="pricing">
+      <div class="hub-section-heading">
+        <div><small class="hub-kicker">01 / PRICING & ACCESS</small><h2>Simple access.<br><em>Clear permissions.</em></h2></div>
+        <p>Licenses and availability are configured by the WYRIX team. Each product keeps its own access scope — no invented prices or fake checkout.</p>
+      </div>
+      <div class="hub-access-grid">
+        <article class="hub-access-card featured">
+          <div class="hub-access-top"><span>01 / SCRIPT ACCESS</span><b>WYRIX HUB</b></div>
+          <div class="hub-access-icon">⌘</div><h3>Script License</h3>
+          <p>Access to published scripts linked to your authenticated Discord account and the permissions assigned to your key.</p>
+          <ul><li>Discord account linking</li><li>Project-specific access</li><li>Published version delivery</li></ul>
+          <a href="/api/login">Check access <span>↗</span></a>
+        </article>
+        <article class="hub-access-card">
+          <div class="hub-access-top"><span>02 / DESKTOP ACCESS</span><b>WYRIX APP</b></div>
+          <div class="hub-access-icon">▣</div><h3>Desktop License</h3>
+          <p>Desktop app keys are managed separately from script licenses inside the WYRIX control center.</p>
+          <ul><li>Separate app key type</li><li>License status and expiry</li><li>Owner-controlled access</li></ul>
+          <a href="/api/login">Open control center <span>↗</span></a>
+        </article>
+      </div>
+      <div class="hub-pricing-note"><span class="hub-dot"></span> Pricing and availability are confirmed by the WYRIX team.</div>
+    </section>
+
+    <section class="hub-section" id="features">
+      <div class="hub-section-heading">
+        <div><small class="hub-kicker">02 / FEATURES</small><h2>What's inside<br><em>WYRIX Hub.</em></h2></div>
+        <p>A connected toolkit for creators and members, with publishing, licensing and account controls in one place.</p>
+      </div>
+      <div class="hub-feature-grid">
+        <article class="hub-feature"><span>⚿</span><small>01 / SECURITY</small><h3>License control</h3><p>Redeem, link, scope, expire and revoke keys from the owner workspace.</p></article>
+        <article class="hub-feature"><span>⌘</span><small>02 / PUBLISHING</small><h3>Script releases</h3><p>Upload Lua/Luau versions and choose which release is published.</p></article>
+        <article class="hub-feature"><span>◉</span><small>03 / MONITORING</small><h3>Live sessions</h3><p>Review runtime sessions and the last heartbeat received from each client.</p></article>
+        <article class="hub-feature"><span>◎</span><small>04 / IDENTITY</small><h3>Discord sign-in</h3><p>Use Discord identity for secure sign-in and license redemption.</p></article>
+        <article class="hub-feature"><span>◇</span><small>05 / CONTROL</small><h3>Owner workspace</h3><p>Manage scripts, services, users, blocks, releases and audit history.</p></article>
+        <article class="hub-feature"><span>↻</span><small>06 / DELIVERY</small><h3>Stable loader</h3><p>Keep one entry point while the published WYRIX script version changes.</p></article>
+      </div>
+    </section>
+
+    <section class="hub-section" id="scripts">
+      <div class="hub-section-heading">
+        <div><small class="hub-kicker">03 / SCRIPT CATALOG</small><h2>Choose your<br><em>WYRIX project.</em></h2></div>
+        <p>Each hub is listed separately. Availability and access requirements are configured per project.</p>
+      </div>
+      <div class="hub-game-grid">
+        <article class="hub-game"><div class="hub-game-art tvl"><span>TVL<sup>2</sup></span><small>THE VAMPIRE LEGENDS 2</small><i>WY / 001</i></div><div class="hub-game-meta"><div><small>PROJECT 001</small><h3>The Vampire Legends 2</h3></div><b>TVL2</b></div><p>Dedicated project hub with separate releases and access settings.</p></article>
+        <article class="hub-game"><div class="hub-game-art heroes"><span>H<span>Ø</span>W</span><small>HEROES ONLINE WORLD</small><i>WY / 002</i></div><div class="hub-game-meta"><div><small>PROJECT 002</small><h3>Heroes: Online World</h3></div><b>HOW</b></div><p>Organized releases and license control for this project.</p></article>
+        <article class="hub-game"><div class="hub-game-art bewitched"><span>BW</span><small>BEWITCHED</small><i>WY / 003</i></div><div class="hub-game-meta"><div><small>PROJECT 003</small><h3>Bewitched</h3></div><b>BW</b></div><p>Independent project entry inside the WYRIX script ecosystem.</p></article>
+        <article class="hub-game"><div class="hub-game-art journey"><span>NJ</span><small>NEW JOURNEY</small><i>WY / 004</i></div><div class="hub-game-meta"><div><small>PROJECT 004</small><h3>New Journey</h3></div><b>NJ</b></div><p>Separate project listing for published versions and key scope.</p></article>
+      </div>
+    </section>
+
+    <section class="hub-section" id="loader">
+      <div class="hub-loader-panel">
+        <div><small class="hub-kicker">04 / QUICK EXECUTION</small><h2>One line.<br><em>WYRIX loaded.</em></h2><p>Use the stable WYRIX Hub entry point. The loader serves the project version currently published in the script catalog.</p></div>
+        <div class="hub-code-card">
+          <div class="hub-code-top"><span>WYRIX / LOADER.LUA</span><span>LUAU</span></div>
+          <code id="loader-code">loadstring(game:HttpGet("https://WYRIX.online/loader"))()</code>
+          <div class="hub-code-actions"><button type="button" data-copy-loader>▣ Copy loader</button><a href="/loader" target="_blank" rel="noopener noreferrer">Open endpoint ↗</a></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="hub-section hub-final-cta">
+      <div><small class="hub-kicker">05 / MEMBER ACCESS</small><h2>Your key.<br><em>Your library.</em></h2><p>Sign in with Discord to redeem a license and access the projects assigned to your account.</p></div>
+      <a class="hub-primary" href="/api/login">Continue with Discord <b>↗</b></a>
+    </section>
+    <p id="status" class="hub-auth-status" role="status"></p>
+  </main>
+  <footer class="hub-footer"><a class="hub-brand" href="#home"><span class="hub-mark">W</span><span>WYRIX<small>HUB</small></span></a><small>© 2026 WYRIX HUB · SCRIPT ECOSYSTEM</small><div><a href="#pricing">Access</a><a href="#features">Features</a><a href="#loader">Loader</a></div></footer>
+</div>
+
+<div id="workspace" hidden>
+  <aside>
+    <div class="brand"><img src="/assets/logo.webp" alt=""><h1>WYRIX</h1></div>
+    <small>METALLIC CONTROL CENTER</small>
+    <nav id="nav"></nav>
+    <a class="portal-link" href="https://WYRIX.online/" target="_blank" rel="noopener noreferrer">WYRIX Hub ↗</a>
+    <p id="profile"></p>
+    <button id="logout">Sign out</button>
+  </aside>
+  <main>
+    <header><div><small>WORKSPACE / MANAGEMENT</small><h2 id="heading">Overview</h2></div><small class="owner" id="role"></small></header>
+    <article class="hero"><small class="eyebrow">WYRIX / COMMAND CENTER</small><h2>Everything under control.</h2><p class="muted" id="detail"></p></article>
+    <div id="content"></div>
+  </main>
+</div>
+</body>
+</html>
