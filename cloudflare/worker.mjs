@@ -1,3 +1,4 @@
+import {isAllowedOrigin} from './origins.mjs';
 import {ownerDatabase} from './owner-db.mjs';
 import {releaseAdmin} from './release-manager.mjs';
 import {installerAdmin} from './private-installer.mjs';
@@ -14,8 +15,8 @@ const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
 const hash=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
 const discord=(p,o)=>fetch('https://discord.com/api/v10'+p,o);
 async function handleApi(r,e){try{
-const u=new URL(r.url),p=u.pathname.slice(5),base=new URL(e.BASE_URL || u.origin).origin,cb=base+'/api/callback';
-if(u.origin!==base || u.protocol!=='https:')return json({error:'Use configured domain'},403);
+const u=new URL(r.url),p=u.pathname.slice(5),base=u.origin,cb=base+'/api/callback';
+if(!isAllowedOrigin(u.origin,e) || u.protocol!=='https:')return json({error:'Use the WYRIX custom domain or the existing workers.dev hostname'},403);
 const c=Object.fromEntries((r.headers.get('Cookie')||'').split(';').map(x=>x.trim().split('=')));
 const redirect=(to,cookies=[])=>{const h=new Headers({Location:to,'Cache-Control':'no-store'});for(const v of cookies)h.append('Set-Cookie',v);return new Response(null,{status:302,headers:h})};
 if(p==='login'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=random();await e.DB.prepare('INSERT INTO states VALUES (?,?)').bind(await hash(s),Date.now()+600000).run();return redirect('https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:e.CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:cb,state:s}),[cookie('wx_state',s,600)])}
