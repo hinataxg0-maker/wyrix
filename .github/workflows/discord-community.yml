@@ -25,5 +25,6 @@ jobs:
         run: |
           node --check integrations/discord/community.cjs
           node --check integrations/discord/wyrix-cloud.cjs
+          node --check integrations/discord/wyrix-cloud.test.cjs
       - name: Run community integration tests
-        run: node --test integrations/discord/community.test.cjs
+        run: node --test integrations/discord/community.test.cjs integrations/discord/wyrix-cloud.test.cjs
