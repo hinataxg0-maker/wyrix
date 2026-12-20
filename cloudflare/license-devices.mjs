@@ -28,15 +28,16 @@ export async function verifyDevice(e,user,sessionToken,device){
  RETURNING user_id`,user,stored,now,await hash(sessionToken),user,now,user,now,user).first();
  return !!row;
 }
-export async function issueDownload(e,user,licenseId,origin){
- if(!idPattern.test(user)||!(/^[a-f0-9]{32}$/.test(licenseId)))return null;
+export async function issueDownload(e,user,licenseId,origin,version){
+ if(!idPattern.test(user)||!(/^[a-f0-9]{32}$/.test(licenseId))||!/^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$/.test(version||''))return null;
  await ensureDeviceSchema(e);await ensureOwnerDb(e);
  const token=random(),digest=await hash(token),now=Date.now(),expires=now+grantLifetime;
  const row=await q(e,`INSERT INTO wx_desktop_download_grants(user_id,license_id,token_hash,expires)
  SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM wx_desktop_licenses WHERE id=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)) AND NOT EXISTS(SELECT 1 FROM wx_desktop_blocks WHERE user_id=?)
  ON CONFLICT(user_id) DO UPDATE SET license_id=excluded.license_id,token_hash=excluded.token_hash,expires=excluded.expires
  RETURNING user_id`,user,licenseId,digest,expires,licenseId,user,now,user).first();
- return row?{url:origin+'/download?grant='+token,expires_at:Math.floor(expires/1000)}:null;
+ const params=new URLSearchParams({grant:token,version});
+ return row?{url:origin+'/download?'+params.toString(),expires_at:Math.floor(expires/1000)}:null;
 }
 export async function authorizeDownload(r,e){
  const grant=new URL(r.url).searchParams.get('grant')||'';
