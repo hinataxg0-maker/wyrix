@@ -178,3 +178,38 @@ async function loadOwnerPanel() {
   login.hidden=false;login.style.removeProperty('display');
 }
 loadOwnerPanel();
+
+
+// WYRIX loader snippet copy control.
+const loaderCopyButton = document.querySelector('[data-copy-loader]');
+if (loaderCopyButton) {
+  loaderCopyButton.addEventListener('click', async () => {
+    const command = document.getElementById('loader-code')?.textContent?.trim();
+    if (!command) return;
+    const originalLabel = loaderCopyButton.textContent;
+    try {
+      await navigator.clipboard.writeText(command);
+      loaderCopyButton.textContent = 'Copiado';
+    } catch {
+      const code = document.getElementById('loader-code');
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      loaderCopyButton.textContent = 'Selecione e copie';
+    }
+    window.setTimeout(() => { loaderCopyButton.textContent = originalLabel; }, 1800);
+  });
+}
+
+
+// WYRIX Hub: check the configured public loader endpoint without displaying source.
+const runtimeStatus = document.querySelector('[data-runtime-status]');
+if (runtimeStatus) {
+  fetch('/loader', { method: 'HEAD', cache: 'no-store' })
+    .then(response => {
+      runtimeStatus.textContent = response.ok ? 'WYRIX loader operational' : 'Loader awaiting publication';
+    })
+    .catch(() => { runtimeStatus.textContent = 'Loader status unavailable'; });
+}

@@ -1,26 +1,170 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#090b0f"><meta name="description" content="WYRIX — scripts, licenças e ferramentas para criadores.">
-  <title>WYRIX — Creator Workspace</title><link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080a0d">
+  <meta name="description" content="WYRIX Hub — Roblox scripts, releases and license control.">
+  <title>WYRIX Hub — Script Ecosystem</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<header class="site-header"><a class="logo" href="#home"><span>W</span> WYRIX</a><nav><a href="#platform">Plataforma</a><a href="#store">Scripts</a><a href="#redeem">Ativar key</a><a href="#owner">Workspace</a></nav><a class="login" href="/.netlify/functions/auth-start">Entrar com Discord</a></header>
-<main>
-  <section id="home" class="hero-section"><span class="eyebrow">CREATOR WORKSPACE · WYRIX</span><h1>Seu hub.<br><em>Organizado e sob seu controle.</em></h1><p>Publique scripts, organize licenças e acompanhe o acesso em um único painel com login Discord.</p><div class="hero-actions"><a class="cta" href="#platform">Conhecer a plataforma</a><a class="quiet-link" href="#owner">Abrir workspace ↓</a></div><div class="hero-glass"><span>W</span><small>WYRIX · DEVELOPER CONSOLE</small></div></section>
-  <section id="platform"><span class="eyebrow">PLATAFORMA</span><h2>Ferramentas essenciais, em um só lugar.</h2><p>Uma área direta para administrar catálogo, acesso e publicações.</p><div class="feature-grid">
-    <article><span class="feature-icon">⌘</span><h3>Editor Luau</h3><p>Envie arquivos Lua/Luau, mantenha versões e publique a versão desejada.</p></article>
-    <article><span class="feature-icon">⚿</span><h3>Keys e serviços</h3><p>Crie licenças com validade e limite o acesso por serviço.</p></article>
-    <article><span class="feature-icon">◉</span><h3>Sessões ao vivo</h3><p>Veja sessões ativas enviadas pelo heartbeat do loader.</p></article>
-    <article><span class="feature-icon">◎</span><h3>Páginas de hub</h3><p>Publique uma página pública com a lista dos seus scripts publicados.</p></article>
-    <article><span class="feature-icon">⌁</span><h3>Integrações</h3><p>Organize provedores e etapas. Integrações automáticas precisam de API do serviço.</p></article>
-    <article><span class="feature-icon">⬡</span><h3>Auditoria e bloqueios</h3><p>Consulte ações, usuários vinculados e bloqueie resgates por Discord ID.</p></article>
-  </div></section>
-  <section id="store"><span class="eyebrow">CATÁLOGO</span><h2>Scripts WYRIX.</h2><p>Os scripts aparecem aqui quando forem publicados no workspace.</p><div class="games"><article><div class="art">TVL2</div><h3>The Vampire Legends 2</h3><small>Catálogo em preparação</small></article><article><div class="art">HOW</div><h3>Heroes: Online World</h3><small>Catálogo em preparação</small></article><article><div class="art">BW</div><h3>Bewitched</h3><small>Catálogo em preparação</small></article><article><div class="art">NJ</div><h3>New Journey</h3><small>Catálogo em preparação</small></article></div></section>
-  <section id="redeem"><span class="eyebrow">CENTRO DE LICENÇAS</span><h2>Ative seu acesso.</h2><p>Entre com Discord e resgate a key vinculada à sua conta.</p><input placeholder="WYRIX-..." disabled><a class="quiet-link" href="/.netlify/functions/auth-start">Continuar com Discord →</a></section>
-  <section id="owner"><span class="eyebrow">ÁREA PRIVADA</span><h2>Workspace do criador.</h2><p id="owner-status">Verificando sua sessão Discord…</p><div id="owner-content" hidden></div><a id="owner-login" class="cta" href="/.netlify/functions/auth-start" hidden>Entrar com Discord</a></section>
+<header class="site-header wh-header">
+  <a class="wh-brand" href="#home" aria-label="WYRIX Hub home">
+    <span class="wh-brand-mark">W</span><span>WYRIX<small>HUB</small></span>
+  </a>
+  <nav class="wh-nav" aria-label="Main navigation">
+    <a href="#pricing">Pricing</a><a href="#features">Features</a><a href="#catalog">Scripts</a><a href="#loader">Loader</a>
+  </nav>
+  <a class="wh-header-cta" href="/.netlify/functions/auth-start">Open Dashboard <span>↗</span></a>
+</header>
+
+<main class="wh-main">
+  <section id="home" class="wh-hero">
+    <div class="wh-hero-copy">
+      <div class="wh-live"><span class="wh-live-dot"></span><span data-runtime-status>Checking WYRIX status…</span></div>
+      <div class="wh-kicker">WYRIX HUB <i>/</i> SCRIPT ECOSYSTEM</div>
+      <h1>WYRIX Hub<span class="wh-title-period">.</span><br><em>Built for your game.</em></h1>
+      <p class="wh-lead">Roblox scripts, controlled access and versioned releases. Everything from your script library to your license lives in one metallic workspace.</p>
+      <div class="wh-actions">
+        <a class="wh-primary" href="#catalog">Explore scripts <span>↘</span></a>
+        <a class="wh-secondary" href="/.netlify/functions/auth-start">Open Dashboard <span>↗</span></a>
+      </div>
+      <div class="wh-proof-row">
+        <div><b>01</b><span>LICENSE<br>CONTROL</span></div>
+        <div><b>02</b><span>VERSIONED<br>RELEASES</span></div>
+        <div><b>03</b><span>DISCORD<br>IDENTITY</span></div>
+      </div>
+    </div>
+    <div class="wh-hero-art" aria-label="WYRIX Hub metallic control panel">
+      <div class="wh-art-grid"></div><div class="wh-ring wh-ring-a"></div><div class="wh-ring wh-ring-b"></div>
+      <div class="wh-hub-card">
+        <div class="wh-card-top"><span><i></i> WYRIX / HUB CORE</span><span>V6 / 2026</span></div>
+        <div class="wh-emblem">W</div>
+        <div class="wh-card-title">WYRIX<span>HUB</span></div>
+        <div class="wh-card-caption">SCRIPT CONTROL SYSTEM</div>
+        <div class="wh-card-rule"></div>
+        <div class="wh-card-stats">
+          <div><small>AUTH</small><b>DISCORD</b></div>
+          <div><small>ACCESS</small><b>LICENSED</b></div>
+          <div><small>DELIVERY</small><b>VERSIONED</b></div>
+        </div>
+        <div class="wh-card-foot"><span>METALLIC SERIES</span><span>WY / 001</span></div>
+      </div>
+      <div class="wh-float-tag">WYRIX<br><small>CREATOR ACCESS</small></div>
+    </div>
+    <div class="wh-hero-bottom"><span>CONTROL YOUR SCRIPTS</span><span>ROBLOX / LUAU</span><span>WYRIX.ONLINE</span></div>
+  </section>
+
+  <section id="pricing" class="wh-section wh-pricing">
+    <div class="wh-section-heading">
+      <div><span class="wh-kicker">01 / ACCESS & LICENSING</span><h2>Simple access.<br><em>Clear permissions.</em></h2></div>
+      <p>Each project has its own access rules. Keys are issued and managed through the WYRIX workspace — no made-up price tags or hidden checkout steps.</p>
+    </div>
+    <div class="wh-access-grid">
+      <article class="wh-access-card wh-access-featured">
+        <div class="wh-access-top"><span>01 / SCRIPT ACCESS</span><span class="wh-access-badge">WYRIX HUB</span></div>
+        <div class="wh-access-symbol">⌘</div>
+        <h3>Script License</h3>
+        <p>Access to published scripts, linked to your authenticated Discord account and the permissions assigned to your key.</p>
+        <ul><li>Discord account linking</li><li>Project-specific access</li><li>Published version delivery</li></ul>
+        <a href="/.netlify/functions/auth-start">Check access <span>↗</span></a>
+      </article>
+      <article class="wh-access-card">
+        <div class="wh-access-top"><span>02 / DESKTOP ACCESS</span><span class="wh-access-badge">WYRIX APP</span></div>
+        <div class="wh-access-symbol">▣</div>
+        <h3>Desktop License</h3>
+        <p>Desktop app keys are managed separately from script licenses in the WYRIX owner tools.</p>
+        <ul><li>Separate app key type</li><li>License status and expiry</li><li>Controlled app access</li></ul>
+        <a href="https://wyrixx.hinataxg0.workers.dev">Open control center <span>↗</span></a>
+      </article>
+    </div>
+    <div class="wh-pricing-note"><span class="wh-live-dot"></span> Pricing and availability are confirmed by the WYRIX team before purchase.</div>
+  </section>
+
+  <section id="features" class="wh-section">
+    <div class="wh-section-heading">
+      <div><span class="wh-kicker">02 / FEATURES</span><h2>What's inside<br><em>WYRIX Hub.</em></h2></div>
+      <p>A connected toolkit for creators and members, with the current access and publishing features in one place.</p>
+    </div>
+    <div class="wh-features-grid">
+      <article class="wh-feature"><span class="wh-feature-icon">⚿</span><small>01 / SECURITY</small><h3>License control</h3><p>Redeem, link, scope, expire and revoke keys from the owner workspace.</p></article>
+      <article class="wh-feature"><span class="wh-feature-icon">⌘</span><small>02 / PUBLISHING</small><h3>Script releases</h3><p>Upload Lua/Luau versions and select which release is published.</p></article>
+      <article class="wh-feature"><span class="wh-feature-icon">◉</span><small>03 / MONITORING</small><h3>Live sessions</h3><p>Review sessions registered by the runtime heartbeat and recent activity.</p></article>
+      <article class="wh-feature"><span class="wh-feature-icon">◎</span><small>04 / IDENTITY</small><h3>Discord sign-in</h3><p>Use your Discord identity for authentication and license redemption.</p></article>
+      <article class="wh-feature"><span class="wh-feature-icon">◇</span><small>05 / CONTROL</small><h3>Owner workspace</h3><p>Manage scripts, services, users, public pages, blocks and audit records.</p></article>
+      <article class="wh-feature"><span class="wh-feature-icon">↻</span><small>06 / DELIVERY</small><h3>Stable loader URL</h3><p>Keep one entry address while the published WYRIX script version changes.</p></article>
+    </div>
+  </section>
+
+  <section id="catalog" class="wh-section">
+    <div class="wh-section-heading">
+      <div><span class="wh-kicker">03 / SCRIPT CATALOG</span><h2>Choose your<br><em>WYRIX project.</em></h2></div>
+      <p>Each hub is listed separately. Availability, supported features and access requirements are configured per project.</p>
+    </div>
+    <div class="wh-games-grid">
+      <article class="wh-game-card">
+        <div class="wh-game-art wh-art-tvl"><span>TVL<sup>2</sup></span><small>THE VAMPIRE LEGENDS 2</small><i>WY / 001</i></div>
+        <div class="wh-game-meta"><div><small>WYRIX PROJECT 001</small><h3>The Vampire Legends 2</h3></div><b>TVL2</b></div>
+        <p>Dedicated project hub with its own releases and access configuration.</p>
+      </article>
+      <article class="wh-game-card">
+        <div class="wh-game-art wh-art-how"><span>H<span>Ø</span>W</span><small>HEROES ONLINE WORLD</small><i>WY / 002</i></div>
+        <div class="wh-game-meta"><div><small>WYRIX PROJECT 002</small><h3>Heroes: Online World</h3></div><b>HOW</b></div>
+        <p>Separate project listing for versioned scripts and managed access.</p>
+      </article>
+      <article class="wh-game-card">
+        <div class="wh-game-art wh-art-bw"><span>BW</span><small>BEWITCHED</small><i>WY / 003</i></div>
+        <div class="wh-game-meta"><div><small>WYRIX PROJECT 003</small><h3>Bewitched</h3></div><b>BW</b></div>
+        <p>Independent project entry inside the WYRIX script ecosystem.</p>
+      </article>
+      <article class="wh-game-card">
+        <div class="wh-game-art wh-art-nj"><span>NJ</span><small>NEW JOURNEY</small><i>WY / 004</i></div>
+        <div class="wh-game-meta"><div><small>WYRIX PROJECT 004</small><h3>New Journey</h3></div><b>NJ</b></div>
+        <p>Project page ready for its own published releases and license scope.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="loader" class="wh-section wh-loader-section">
+    <div class="wh-loader-panel">
+      <div><span class="wh-kicker">04 / QUICK EXECUTION</span><h2>One line.<br><em>WYRIX loaded.</em></h2><p>Use the stable WYRIX Hub entry point. The endpoint serves the script currently published for the configured loader project.</p></div>
+      <div class="wh-code-card">
+        <div class="wh-code-heading"><span>WYRIX / LOADER.LUA</span><span>LUAU</span></div>
+        <code id="loader-code">loadstring(game:HttpGet("https://WYRIX.online/loader"))()</code>
+        <div class="wh-code-actions"><button type="button" data-copy-loader>▣ Copy loader</button><a href="/loader" target="_blank" rel="noopener noreferrer">Open endpoint ↗</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="redeem" class="wh-section wh-redeem">
+    <div class="wh-section-heading">
+      <div><span class="wh-kicker">05 / MEMBER ACCESS</span><h2>Your key.<br><em>Your library.</em></h2></div>
+      <p>Sign in with Discord to redeem a license and see the scripts available to your account.</p>
+    </div>
+    <input placeholder="WYRIX-..." aria-label="WYRIX key" disabled>
+    <a class="wh-secondary" href="/.netlify/functions/auth-start">Continue with Discord ↗</a>
+  </section>
+
+  <section id="owner" class="wh-section wh-owner">
+    <div class="wh-section-heading">
+      <div><span class="wh-kicker">06 / PRIVATE WORKSPACE</span><h2>Creator<br><em>dashboard.</em></h2></div>
+      <p>Owner tools for managing releases, keys, services, sessions, public pages and audit history.</p>
+    </div>
+    <p id="owner-status" role="status">Checking your Discord session…</p>
+    <div id="owner-content" hidden></div>
+    <a id="owner-login" class="wh-primary" href="/.netlify/functions/auth-start" hidden>Sign in with Discord</a>
+  </section>
 </main>
-<footer>© 2026 WYRIX · CREATOR WORKSPACE <a href="https://wyrixx.hinataxg0.workers.dev" target="_blank" rel="noopener noreferrer">Painel do bot Discord ↗</a></footer>
+
+<footer class="wh-footer">
+  <a class="wh-brand" href="#home"><span class="wh-brand-mark">W</span><span>WYRIX<small>HUB</small></span></a>
+  <small>© 2026 WYRIX HUB · SCRIPT ECOSYSTEM</small>
+  <div><a href="#pricing">Access</a><a href="#features">Features</a><a href="https://wyrixx.hinataxg0.workers.dev" target="_blank" rel="noopener noreferrer">Control center ↗</a></div>
+</footer>
 <script src="/script.js"></script>
-</body></html>
+</body>
+</html>
