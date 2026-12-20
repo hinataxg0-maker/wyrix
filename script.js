@@ -178,3 +178,27 @@ async function loadOwnerPanel() {
   login.hidden=false;login.style.removeProperty('display');
 }
 loadOwnerPanel();
+
+
+// WYRIX loader snippet copy control.
+const loaderCopyButton = document.querySelector('[data-copy-loader]');
+if (loaderCopyButton) {
+  loaderCopyButton.addEventListener('click', async () => {
+    const command = document.getElementById('loader-code')?.textContent?.trim();
+    if (!command) return;
+    const originalLabel = loaderCopyButton.textContent;
+    try {
+      await navigator.clipboard.writeText(command);
+      loaderCopyButton.textContent = 'Copiado';
+    } catch {
+      const code = document.getElementById('loader-code');
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      loaderCopyButton.textContent = 'Selecione e copie';
+    }
+    window.setTimeout(() => { loaderCopyButton.textContent = originalLabel; }, 1800);
+  });
+}
