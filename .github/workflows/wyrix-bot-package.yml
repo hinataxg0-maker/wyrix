@@ -35,7 +35,7 @@ jobs:
             .discloudignore .env.example .gitignore README-DEPLOY.md \
             alt.js community.cjs config.cjs dashboard.js db.js discloud.config \
             game-updates.js index.js license-panel.js license-store.js operations.js \
-            package.json package-lock.json sync.cjs web.js wyrix-cloud.cjs public
+            package.json package-lock.json sync.cjs web.js wyrix-cloud.cjs public tests
       - uses: actions/upload-artifact@v4
         with:
           name: WYRIX-Bot-1.0.0-Discloud
