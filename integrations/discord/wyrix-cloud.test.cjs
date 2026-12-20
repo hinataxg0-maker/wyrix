@@ -39,7 +39,7 @@ test('the key submission and signed download link remain private', async () => {
       assert.equal(payload.action, 'download');
       assert.equal(payload.key, key);
       return {
-        url: 'https://wyrix.online/download?grant=' + grant,
+        url: 'https://wyrix.online/download?grant=' + grant + '&version=0.7.0',
         expires_at: 1900000000,
         release: { version: '0.7.0' }
       };
@@ -50,5 +50,5 @@ test('the key submission and signed download link remain private', async () => {
   assert.equal(deferred.flags, 64, 'the personal key result must remain ephemeral');
   assert.match(edited.content, /Download privado/);
   assert.equal(edited.content.includes(key), false);
-  assert.equal(edited.components[0].components[0].url, 'https://wyrix.online/download?grant=' + grant);
+  assert.equal(edited.components[0].components[0].url, 'https://wyrix.online/download?grant=' + grant + '&version=0.7.0');
 });

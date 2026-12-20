@@ -99,15 +99,16 @@ async function bot(r, e, trustedActor = null) {
   }
   if (d.action === 'redeem') return await redeem(e, actor, String(d.key || '').trim()) ? json({ ok: true }) : json({ error: await keyFailure(e,actor,d.key) }, 400);
   if(d.action==='download'){
-    if(!await currentRelease(e))return json({error:'service-unavailable'},503);
+    const release=await currentRelease(e);
+    if(!release)return json({error:'service-unavailable'},503);
     const minute=Math.floor(Date.now()/60000);
     const attempt=await query(e,'INSERT INTO wx_desktop_limits(id,minute,hits) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET minute=excluded.minute,hits=CASE WHEN wx_desktop_limits.minute=excluded.minute THEN wx_desktop_limits.hits+1 ELSE 1 END RETURNING hits',await hash('download:'+actor),minute).first();
     if(attempt.hits>8)return json({error:'rate-limit'},429);
     const key=normalizeKey(d.key);
     if(!key||!await redeem(e,actor,key))return json({error:await keyFailure(e,actor,d.key)},400);
     const lic=await query(e,'SELECT id FROM wx_desktop_licenses WHERE key_hash=? AND claimed_by=? AND revoked IS NULL AND (expires IS NULL OR expires>?)',await hash(key),actor,Date.now()).first();
-    const grant=lic&&await issueDownload(e,actor,lic.id,new URL(r.url).origin);
-    return grant?json(grant):json({error:'invalid-key'},400);
+    const grant=lic&&await issueDownload(e,actor,lic.id,new URL(r.url).origin,release.version);
+    return grant?json({...grant,release:{version:release.version,name:release.name}}):json({error:'invalid-key'},400);
   }
   if(d.action==='hwid-request'){
     if(!await active(e,actor))return json({error:'license-required'},403);
@@ -245,8 +246,8 @@ export async function desktop(r, e) {
       if(!lic||!await verifyDevice(e,session.user_id,token,deviceHeader(r)))return json({error:'license-required'},403);
       const latest=await currentRelease(e);
       if(!latest||compareVersions(latest.version,ver)!==1)return json({update:null});
-      const grant=await issueDownload(e,session.user_id,lic.id,origin);
-      return grant?json({update:{version:latest.version,name:latest.name,size:latest.size,sha:latest.sha,block:latest.block,notes:latest.notes,download:grant.url+'&version='+encodeURIComponent(latest.version)}}):json({error:'license-required'},403);
+      const grant=await issueDownload(e,session.user_id,lic.id,origin,latest.version);
+      return grant?json({update:{version:latest.version,name:latest.name,size:latest.size,sha:latest.sha,block:latest.block,notes:latest.notes,download:grant.url}}):json({error:'license-required'},403);
     }
     if (p === '/api/desktop/activity' && r.method === 'POST') {
       const lic=await active(e,session.user_id);
