@@ -30,11 +30,11 @@ Use `/license-panel` to publish a public customer panel; `/license` opens a priv
 The old optional local Express dashboard source is retained for reference but no longer started by the bot: it had its own disconnected license table. Cloudflare is the shared dashboard and license authority. Existing local license rows are not automatically converted; coordinate migration separately if needed. Roblox updates are universe-level, polled every 10 seconds, with backoff after rate limits. They do not identify which individual place changed within a universe.
 
 
-## Community roles and cross-server notifications
+## Optional community roles and cross-server notifications
 
 The community integration is wired into the existing bot entry point. It does not replace the existing moderation, tickets, giveaways, license, Roblox update or dashboard handlers.
 
-Set `WYRIX_COMMUNITY_GUILD_IDS=857706252799574017` (comma-separated if more than one destination server is used). The bot registers `/wyrix-roles` and `/wyrix-watch` in each listed destination guild. These commands are separate from the main WYRIX `GUILD_ID`, so the community server does not need to be the bot's primary management server.
+This optional integration is disabled by default. Keep `WYRIX_COMMUNITY_GUILD_IDS` empty for the WYRIX desktop's user-authorized Discord RPC flow; set it only if you explicitly want bot-based relays. The bot registers `/wyrix-roles` and `/wyrix-watch` in each listed destination guild. These commands are separate from the main WYRIX `GUILD_ID`, so the community server does not need to be the bot's primary management server.
 
 
 

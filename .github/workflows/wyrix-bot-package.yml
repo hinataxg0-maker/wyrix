@@ -6,6 +6,10 @@ on:
     paths:
       - "bot/**"
       - ".github/workflows/wyrix-bot-package.yml"
+  pull_request:
+    paths:
+      - "bot/**"
+      - ".github/workflows/wyrix-bot-package.yml"
   workflow_dispatch:
 jobs:
   package:
