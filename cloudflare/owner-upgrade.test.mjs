@@ -13,7 +13,7 @@ test('database is owner only, records access without credentials, block and unbl
  db.prepare('INSERT INTO wx_desktop_sessions(token_hash,user_id,username,expires) VALUES(?,?,?,?)').run(sessionHash,user,'Test customer',now+600000);
  db.prepare('INSERT INTO wx_desktop_licenses(id,key_hash,label,days,created,claimed_by) VALUES(?,?,?,?,?,?)').run(id,secret,'Premium',0,now,user);
  assert.equal(await verifyDevice(e,user,session,'d'.repeat(64)),true);
- const grant=await issueDownload(e,user,id,origin);assert(grant.url);
+ const grant=await issueDownload(e,user,id,origin,'0.8.2');assert(grant.url);
  await recordActivity(e,user,{displayName:'Test customer',avatar:'a'.repeat(32)},'0.7.2','license-check',now-200000);
  await recordActivity(e,user,{displayName:'Test customer'},'0.7.2','license-check',now);
  assert.equal((await ownerDatabase(req('/api/owner/database'),e,user)).status,403);
@@ -21,10 +21,10 @@ test('database is owner only, records access without credentials, block and unbl
  const detail=await (await ownerDatabase(req('/api/owner/database/'+user),e,owner)).json();const json=JSON.stringify(detail);assert(!json.includes(secret)&&!json.includes(sessionHash)&&!json.includes(session));assert.equal(detail.keys.length,1);assert.equal(detail.events.length,2);assert.equal(detail.sessions.n,1);
  assert.equal((await ownerDatabase(req('/api/owner/database/'+user,'POST',{action:'block',reason:'Test'},{Origin:'https://evil.test'}),e,owner)).status,403);
  assert.equal((await ownerDatabase(req('/api/owner/database/'+user,'POST',{action:'block',reason:'Test'}),e,owner)).status,200);
- assert(await accountBlocked(e,user));assert.equal(await authorizeDownload(new Request(grant.url),e),false);assert.equal(await issueDownload(e,user,id,origin),null);assert.equal(db.prepare('SELECT count(*) n FROM wx_desktop_sessions').get().n,0);
+ assert(await accountBlocked(e,user));assert.equal(await authorizeDownload(new Request(grant.url),e),false);assert.equal(await issueDownload(e,user,id,origin,'0.8.2'),null);assert.equal(db.prepare('SELECT count(*) n FROM wx_desktop_sessions').get().n,0);
  assert.equal(db.prepare('SELECT revoked FROM wx_desktop_licenses WHERE id=?').get(id).revoked,null);
  assert.equal((await desktop(req('/api/bot','POST',{action:'status',actorId:user},{Authorization:'Bearer '+e.SYNC_SECRET}),e)).status,403);
- assert.equal((await ownerDatabase(req('/api/owner/database/'+user,'POST',{action:'unblock'}),e,owner)).status,200);assert.equal(await accountBlocked(e,user),false);assert(await issueDownload(e,user,id,origin));
+ assert.equal((await ownerDatabase(req('/api/owner/database/'+user,'POST',{action:'unblock'}),e,owner)).status,200);assert.equal(await accountBlocked(e,user),false);assert(await issueDownload(e,user,id,origin,'0.8.2'));
  }finally{db.close();files.close()}
 });
 test('owner-only resumable private releases enforce chunk digest, complete, publish, immutable file metadata',async()=>{
