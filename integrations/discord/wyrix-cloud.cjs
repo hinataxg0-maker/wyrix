@@ -52,7 +52,7 @@ async function handleDownload(i,api=call,site=()=>config().origin){
  const modal=i.isModalSubmit?.()&&i.customId===DOWNLOAD_MODAL;
  if(!slash&&!button&&!modal)return false;
  if(slash){
-  await i.reply({flags:64,embeds:[{title:'WYRIX Desktop',description:'Baixe a versão atual publicada pelo Owner. Uma key válida é necessária.',color:0x778496,fields:[{name:'Plataforma',value:'Windows 64-bit',inline:true},{name:'Formato',value:'.exe',inline:true}]}],components:[{type:1,components:[{type:2,style:1,custom_id:DOWNLOAD_BUTTON,label:'Download App'}]}],allowedMentions:{parse:[]}});
+  await i.reply({embeds:[{title:'WYRIX Desktop',description:'Baixe a versão atual publicada pelo Owner. Uma key válida é necessária.',color:0x778496,fields:[{name:'Plataforma',value:'Windows 64-bit',inline:true},{name:'Formato',value:'.exe',inline:true}]}],components:[{type:1,components:[{type:2,style:1,custom_id:DOWNLOAD_BUTTON,label:'Download App'}]}],allowedMentions:{parse:[]}});
   return true;
  }
  if(button){
