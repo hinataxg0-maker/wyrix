@@ -1,3 +1,4 @@
+import {isAllowedOrigin} from './origins.mjs';
 import {desktopStatus as baseDesktopStatus} from './desktop-control.mjs';
 import {currentRelease,compareVersions} from './release-manager.mjs';
 import {ensureOwnerDb,accountBlocked,recordActivity} from './owner-db.mjs';
@@ -156,7 +157,7 @@ async function bot(r, e, trustedActor = null) {
 export async function desktop(r, e) {
   try {
     const u = new URL(r.url), p = u.pathname, origin = u.origin;
-    if (u.protocol !== 'https:' || (e.BASE_URL && new URL(e.BASE_URL).origin !== origin)) return json({ error: 'origin' }, 403);
+    if (u.protocol !== 'https:' || !isAllowedOrigin(origin,e)) return json({ error: 'origin' }, 403);
     if (r.headers.get('Origin') && r.headers.get('Origin') !== origin) return json({ error: 'origin' }, 403);
     if (p === '/api/desktop/status' && r.method === 'GET') return json({desktop:await desktopStatus(r,e)});
     if (p === '/api/bot' && r.method === 'POST') return await bot(r, e);

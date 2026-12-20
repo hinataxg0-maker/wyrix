@@ -1,3 +1,4 @@
+import {isAllowedOrigin} from './origins.mjs';
 import {ensureScriptAccess} from './script-access.mjs';
 const json=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const query=(env,sql,...args)=>env.DB.prepare(sql).bind(...args);
@@ -107,8 +108,8 @@ export async function scriptsApi(request,env,actor,role,base) {
 }
 
 export async function rawScript(request,env) {
-  const url=new URL(request.url),base=new URL(env.BASE_URL||url.origin).origin;
-  if(url.protocol!=='https:'||url.origin!==base||!['GET','HEAD'].includes(request.method))return json({error:'Not found'},404);
+  const url=new URL(request.url);
+  if(url.protocol!=='https:'||!isAllowedOrigin(url.origin,env)||!['GET','HEAD'].includes(request.method))return json({error:'Not found'},404);
   const match=url.pathname==='/loader'?['/loader','wyrixhub']:url.pathname.match(/^\/raw\/([a-z0-9][a-z0-9-]{2,63})\.lua$/)||url.pathname.match(/^\/s\/([a-z0-9][a-z0-9-]{2,63})$/);
   if(!match)return json({error:'Not found'},404);
   try {
