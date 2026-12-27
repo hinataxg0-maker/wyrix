@@ -38,3 +38,8 @@ The `/loader` alias only returns source when the `wyrixhub` project has a publis
 The existing Worker Build should use `cloudflare` as its build root and `npx wrangler deploy` as its deploy command. The Wrangler config now declares `wyrix.online` as a Custom Domain for the existing `wyrixx` Worker. Cloudflare must have an active `wyrix.online` zone in this account. Custom Domain setup creates the DNS record and TLS certificate; a hostname with an existing conflicting DNS record or a zone outside this Cloudflare account must be reconciled first.
 
 Preserve the current Worker bindings and encrypted secrets, including `CLIENT_SECRET`, `DISCORD_TOKEN`, and `SYNC_SECRET`. This domain change does not create a replacement Worker or database, change D1 schema, reset sessions, rotate credentials, restart the Discloud bot or alter key records.
+
+
+## Desktop release packages
+
+The Owner → Releases panel accepts a Windows executable (`.exe`, MZ signature) or a portable Windows archive (`.zip`, PK\x03\x04 signature). Uploads are chunked and SHA-256 verified before they can be published. The WYRIX 0.8.2 portable ZIP contains `WYRIX.exe`; customers must extract the complete archive before launching the app. The existing 150 MiB upload limit is sufficient for the supplied 114.5 MB portable ZIP, but not for its 188.9 MB unpacked executable. Keep the existing 0.7.1 fallback until the new release is verified in production.
