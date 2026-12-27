@@ -3,10 +3,10 @@ const q=(e,sql,...args)=>e.DESKTOP_FILES.prepare(sql).bind(...args);
 const out=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const version=/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/,sha=/^[a-f0-9]{64}$/;
 export const BLOCK=1048576,MAX_SIZE=150*BLOCK;
-export function releaseFileName(version,format='exe'){
- if(!version.test(version))throw Error('Invalid release version');
- if(format==='zip')return 'WYRIX-'+version+'-Windows-Portable.zip';
- if(format==='exe')return 'WYRIX-'+version+'.exe';
+export function releaseFileName(value,format='exe'){
+ if(!version.test(value))throw Error('Invalid release version');
+ if(format==='zip')return 'WYRIX-'+value+'-Windows-Portable.zip';
+ if(format==='exe')return 'WYRIX-'+value+'.exe';
  throw Error('Invalid release format');
 }
 export function validPackageHeader(name,data){
