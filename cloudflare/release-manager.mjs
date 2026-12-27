@@ -3,6 +3,17 @@ const q=(e,sql,...args)=>e.DESKTOP_FILES.prepare(sql).bind(...args);
 const out=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const version=/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/,sha=/^[a-f0-9]{64}$/;
 export const BLOCK=1048576,MAX_SIZE=150*BLOCK;
+export function releaseFileName(version,format='exe'){
+ if(!version.test(version))throw Error('Invalid release version');
+ if(format==='zip')return 'WYRIX-'+version+'-Windows-Portable.zip';
+ if(format==='exe')return 'WYRIX-'+version+'.exe';
+ throw Error('Invalid release format');
+}
+export function validPackageHeader(name,data){
+ if(!(data instanceof Uint8Array))return false;
+ if(name.endsWith('.zip'))return data.length>=4&&data[0]===0x50&&data[1]===0x4b&&data[2]===0x03&&data[3]===0x04;
+ return name.endsWith('.exe')&&data.length>=2&&data[0]===0x4d&&data[1]===0x5a;
+}
 export const compareVersions=(a,b)=>{if(!version.test(a||'')||!version.test(b||''))return null;const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return Math.sign(x[i]-y[i]);return 0;};
 export const digest=async data=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
 const encode=data=>{let s='';const a=new Uint8Array(data);for(let i=0;i<a.length;i+=16384)s+=String.fromCharCode(...a.subarray(i,i+16384));return btoa(s);};
@@ -49,11 +60,12 @@ export async function releaseAdmin(r,e,actor){
  if(p==='/api/desktop/releases'&&r.method==='POST'){
   if(!r.headers.get('Content-Type')?.startsWith('application/json'))return out({error:'JSON required'},400);
   let x;try{const raw=await r.text();if(raw.length>24000)throw Error();x=JSON.parse(raw)}catch{return out({error:'Invalid manifest'},400)}
-  const v=x?.version,size=x?.size,h=x?.hashes,notes=String(x?.notes||'').trim();
+  const v=x?.version,size=x?.size,h=x?.hashes,notes=String(x?.notes||'').trim(),format=x?.format===undefined?'exe':x.format;
+  let name;try{name=releaseFileName(v,format)}catch{return out({error:'Invalid release format'},400)}
   if(compareVersions(v,legacy.version)!==1||!Number.isSafeInteger(size)||size<64||size>MAX_SIZE||!sha.test(x?.sha||'')||!Array.isArray(h)||h.length!==Math.ceil(size/BLOCK)||h.some(y=>!sha.test(y))||notes.length>2000)return out({error:'Invalid version, file size or digest manifest'},400);
   const old=await q(e,'SELECT * FROM wx_releases WHERE version=?',v).first();
-  if(old){if(old.sha!==x.sha||old.size!==size||old.hashes!==JSON.stringify(h))return out({error:'Version already reserved for a different file'},409);return out({ok:true,release:publicMeta(old)});}
-  await q(e,'INSERT INTO wx_releases(version,name,size,sha,hashes,notes,created) VALUES(?,?,?,?,?,?,?)',v,'WYRIX-'+v+'.exe',size,x.sha,JSON.stringify(h),notes,Date.now()).run();
+  if(old){if(old.name!==name||old.sha!==x.sha||old.size!==size||old.hashes!==JSON.stringify(h))return out({error:'Version already reserved for a different file'},409);return out({ok:true,release:publicMeta(old)});}
+  await q(e,'INSERT INTO wx_releases(version,name,size,sha,hashes,notes,created) VALUES(?,?,?,?,?,?,?)',v,name,size,x.sha,JSON.stringify(h),notes,Date.now()).run();
   return out({ok:true},201);
  }
  if(p==='/api/desktop/releases/fallback'&&r.method==='POST'){
@@ -76,7 +88,7 @@ export async function releaseAdmin(r,e,actor){
   const reader=r.body?.getReader();if(!reader)return out({error:'Missing data'},400);
   const data=new Uint8Array(length);let offset=0;
   try{while(true){const {done,value}=await reader.read();if(done)break;if(offset+value.length>length){await reader.cancel();return out({error:'Oversized chunk'},413)}data.set(value,offset);offset+=value.length;}}finally{reader.releaseLock()}
-  if(offset!==length||await digest(data)!==JSON.parse(row.hashes)[n]||n===0&&(data[0]!==77||data[1]!==90))return out({error:'Chunk or Windows executable header failed verification'},400);
+  if(offset!==length||await digest(data)!==JSON.parse(row.hashes)[n]||n===0&&!validPackageHeader(row.name,data))return out({error:'Chunk digest or package signature failed verification'},400);
   await q(e,'INSERT INTO wx_release_chunks(version,n,bytes,data) VALUES(?,?,?,?) ON CONFLICT(version,n) DO NOTHING',v,n,length,encode(data)).run();return out({ok:true});
  }
  if(action==='complete'&&r.method==='POST'){
