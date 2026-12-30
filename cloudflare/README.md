@@ -43,3 +43,8 @@ Preserve the current Worker bindings and encrypted secrets, including `CLIENT_SE
 ## Desktop release packages
 
 The Owner → Releases panel accepts a Windows executable (`.exe`, MZ signature) or a portable Windows archive (`.zip`, PK\x03\x04 signature). Uploads are chunked and SHA-256 verified before they can be published. The WYRIX 0.8.2 portable ZIP contains `WYRIX.exe`; customers must extract the complete archive before launching the app. The existing 150 MiB upload limit is sufficient for the supplied 114.5 MB portable ZIP, but not for its 188.9 MB unpacked executable. Keep the existing 0.7.1 fallback until the new release is verified in production.
+
+
+## Private desktop release deployment
+
+The Cloudflare production branch is `fix/private-desktop-release-082` while the public website is suspended. Keep the existing D1 database and Discord credentials; do not deploy public static assets. The Owner-only release console is available at `/owner/releases` after Discord authentication.
