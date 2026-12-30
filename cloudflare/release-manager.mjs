@@ -2,7 +2,7 @@ import {meta as legacy,installerReady,installerStream} from './private-installer
 const q=(e,sql,...args)=>e.DESKTOP_FILES.prepare(sql).bind(...args);
 const out=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const version=/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/,sha=/^[a-f0-9]{64}$/;
-export const BLOCK=1048576,MAX_SIZE=150*BLOCK;
+export const BLOCK=1048576,MAX_SIZE=150*BLOCK,FRAGMENT=262144;
 export function releaseFileName(value,format='exe'){
  if(!version.test(value))throw Error('Invalid release version');
  if(format==='zip')return 'WYRIX-'+value+'-Windows-Portable.zip';
@@ -22,6 +22,7 @@ async function schema(e){
  await e.DESKTOP_FILES.batch([
  q(e,"CREATE TABLE IF NOT EXISTS wx_releases (version TEXT PRIMARY KEY, name TEXT NOT NULL, size INTEGER NOT NULL, sha TEXT NOT NULL, hashes TEXT NOT NULL, notes TEXT NOT NULL, created INTEGER NOT NULL, ready INTEGER, published INTEGER)"),
  q(e,"CREATE TABLE IF NOT EXISTS wx_release_chunks (version TEXT NOT NULL REFERENCES wx_releases(version), n INTEGER NOT NULL, bytes INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(version,n))"),
+ q(e,"CREATE TABLE IF NOT EXISTS wx_release_fragments (version TEXT NOT NULL REFERENCES wx_releases(version), n INTEGER NOT NULL, part INTEGER NOT NULL, bytes INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(version,n,part))"),
  q(e,"CREATE TABLE IF NOT EXISTS wx_release_current (id INTEGER PRIMARY KEY CHECK(id=1), version TEXT NOT NULL REFERENCES wx_releases(version))")
  ]);
 }
@@ -55,7 +56,7 @@ export async function releaseAdmin(r,e,actor){
  await schema(e);
  if(p==='/api/desktop/releases'&&r.method==='GET'){
   const rows=(await q(e,'SELECT version,name,size,sha,notes,created,ready,published,(SELECT COUNT(*) FROM wx_release_chunks c WHERE c.version=r.version) AS chunks FROM wx_releases r ORDER BY created DESC LIMIT 100').all()).results;
-  return out({current:await currentRelease(e),releases:rows.map(x=>({...publicMeta(x),chunks:x.chunks})),maxSize:MAX_SIZE,block:BLOCK});
+  return out({current:await currentRelease(e),releases:rows.map(x=>({...publicMeta(x),chunks:x.chunks})),maxSize:MAX_SIZE,block:BLOCK,fragment:FRAGMENT});
  }
  if(p==='/api/desktop/releases'&&r.method==='POST'){
   if(!r.headers.get('Content-Type')?.startsWith('application/json'))return out({error:'JSON required'},400);
@@ -72,7 +73,7 @@ export async function releaseAdmin(r,e,actor){
   if(!await installerReady(e))return out({error:'Fallback unavailable'},409);
   await q(e,'DELETE FROM wx_release_current WHERE id=1').run();await audit(e,actor,'release.fallback',legacy.version);return out({ok:true});
  }
- const m=p.match(/^\/api\/desktop\/releases\/([0-9.]+)\/(status|complete|publish|chunk\/(\d{1,3}))$/);
+ const m=p.match(/^\/api\/desktop\/releases\/([0-9.]+)\/(status|complete|publish|chunk\/(\d{1,3})|fragment\/(\d{1,3})\/(\d{1,2})|assemble\/(\d{1,3}))$/);
  if(!m||!version.test(m[1]))return out({error:'Not found'},404);
  const v=m[1],action=m[2],row=await q(e,'SELECT * FROM wx_releases WHERE version=?',v).first();
  if(!row)return out({error:'Release not found'},404);
@@ -80,6 +81,31 @@ export async function releaseAdmin(r,e,actor){
  if(action==='status'&&r.method==='GET'){
   const chunks=(await q(e,'SELECT n FROM wx_release_chunks WHERE version=? ORDER BY n',v).all()).results.map(x=>x.n);
   return out({release:publicMeta(row),chunks,total});
+ }
+ if(m[4]!==undefined&&r.method==='PUT'){
+  if(row.ready)return out({error:'Verified release is immutable'},409);
+  const n=Number(m[4]),part=Number(m[5]),length=Math.min(BLOCK,row.size-n*BLOCK),expected=Math.min(FRAGMENT,length-part*FRAGMENT);
+  if(n<0||n>=total||part<0||part>=Math.ceil(length/FRAGMENT)||expected<1||r.headers.get('Content-Type')!=='application/octet-stream'||Number(r.headers.get('Content-Length'))>expected)return out({error:'Invalid fragment'},400);
+  const reader=r.body?.getReader();if(!reader)return out({error:'Missing data'},400);
+  const data=new Uint8Array(expected);let offset=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;if(offset+value.length>expected){await reader.cancel();return out({error:'Oversized fragment'},413)}data.set(value,offset);offset+=value.length;}}finally{reader.releaseLock()}
+  if(offset!==expected)return out({error:'Invalid fragment size'},400);
+  if(await q(e,'SELECT n FROM wx_release_chunks WHERE version=? AND n=?',v,n).first())return out({ok:true});
+  await q(e,'INSERT INTO wx_release_fragments(version,n,part,bytes,data) VALUES(?,?,?,?,?) ON CONFLICT(version,n,part) DO UPDATE SET bytes=excluded.bytes,data=excluded.data',v,n,part,expected,encode(data)).run();
+  return out({ok:true});
+ }
+ if(m[6]!==undefined&&r.method==='POST'){
+  if(row.ready)return out({error:'Verified release is immutable'},409);
+  const n=Number(m[6]),length=Math.min(BLOCK,row.size-n*BLOCK);
+  if(n<0||n>=total)return out({error:'Invalid chunk'},400);
+  if(await q(e,'SELECT n FROM wx_release_chunks WHERE version=? AND n=?',v,n).first())return out({ok:true});
+  const pieces=(await q(e,'SELECT part,bytes,data FROM wx_release_fragments WHERE version=? AND n=? ORDER BY part',v,n).all()).results;
+  if(pieces.length!==Math.ceil(length/FRAGMENT))return out({error:'Fragments incomplete'},409);
+  const data=new Uint8Array(length);let offset=0;
+  for(let i=0;i<pieces.length;i++){const p=pieces[i],b=decode(p.data),expected=Math.min(FRAGMENT,length-offset);if(p.part!==i||p.bytes!==expected||b.length!==expected)return out({error:'Invalid fragment'},400);data.set(b,offset);offset+=b.length;}
+  if(offset!==length||await digest(data)!==JSON.parse(row.hashes)[n]||n===0&&!validPackageHeader(row.name,data))return out({error:'Chunk digest or package signature failed verification'},400);
+  await e.DESKTOP_FILES.batch([q(e,'INSERT INTO wx_release_chunks(version,n,bytes,data) VALUES(?,?,?,?) ON CONFLICT(version,n) DO NOTHING',v,n,length,encode(data)),q(e,'DELETE FROM wx_release_fragments WHERE version=? AND n=?',v,n)]);
+  return out({ok:true});
  }
  if(m[3]!==undefined&&r.method==='PUT'){
   if(row.ready)return out({error:'Verified release is immutable'},409);

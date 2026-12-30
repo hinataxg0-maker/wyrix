@@ -55,7 +55,7 @@ q('form').onsubmit=async e=>{e.preventDefault();if(busy||!config)return;let f;tr
  for(let n=0;n<total;n++){hashes.push(await digest(f.slice(n*block,(n+1)*block)));q('progress').value=n+1;}
  await api(root,'POST',{version,size:f.size,sha,hashes,format,notes:q('notes').value});
  const path=root+'/'+version,st=await api(path+'/status');let completed=new Set(st.chunks);q('progress').value=completed.size;
- if(!st.release.ready){for(let n=0;n<total;n++){if(completed.has(n))continue;await api(path+'/chunk/'+n,'PUT',f.slice(n*block,(n+1)*block));completed.add(n);q('progress').value=completed.size;say('Enviando '+completed.size+'/'+total+' blocos.');}
+ if(!st.release.ready){for(let n=0;n<total;n++){if(completed.has(n))continue;if(config.fragment){const end=Math.min(f.size,(n+1)*block);for(let start=n*block,part=0;start<end;start+=config.fragment,part++){say('Enviando bloco '+(n+1)+'/'+total+' · parte '+(part+1));await api(path+'/fragment/'+n+'/'+part,'PUT',f.slice(start,Math.min(end,start+config.fragment)));}await api(path+'/assemble/'+n,'POST',{});}else{await api(path+'/chunk/'+n,'PUT',f.slice(n*block,(n+1)*block));}completed.add(n);q('progress').value=completed.size;say('Enviando '+completed.size+'/'+total+' blocos.');}
  await api(path+'/complete','POST',{});}
  say('Arquivo verificado. Use Publicar no histórico para ativar o download.');await refresh();
  }catch(e){say('Não publicado: '+e.message+'. Se o envio foi interrompido, selecione o mesmo arquivo e a mesma versão para retomar.');}finally{busy=false;q('upload').disabled=false;}
