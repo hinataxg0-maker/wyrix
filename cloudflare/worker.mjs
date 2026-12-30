@@ -1,6 +1,7 @@
 import {isAllowedOrigin} from './origins.mjs';
 import {ownerDatabase} from './owner-db.mjs';
 import {releaseAdmin} from './release-manager.mjs';
+import {releaseConsole} from './release-console.mjs';
 import {installerAdmin} from './private-installer.mjs';
 import {guildContext,resolveAccess,serverApi,webOwnerEnv} from './server.mjs';
 import {desktopControl} from './desktop-control.mjs';
@@ -20,7 +21,7 @@ if(!isAllowedOrigin(u.origin,e) || u.protocol!=='https:')return json({error:'Use
 const c=Object.fromEntries((r.headers.get('Cookie')||'').split(';').map(x=>x.trim().split('=')));
 const redirect=(to,cookies=[])=>{const h=new Headers({Location:to,'Cache-Control':'no-store'});for(const v of cookies)h.append('Set-Cookie',v);return new Response(null,{status:302,headers:h})};
 if(p==='login'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=random();await e.DB.prepare('INSERT INTO states VALUES (?,?)').bind(await hash(s),Date.now()+600000).run();return redirect('https://discord.com/oauth2/authorize?'+new URLSearchParams({client_id:e.CLIENT_ID,response_type:'code',scope:'identify',redirect_uri:cb,state:s}),[cookie('wx_state',s,600)])}
-if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=u.searchParams.get('state');if(!s||s!==c.wx_state||!u.searchParams.get('code'))return json({error:'Invalid state'},400);const a=await e.DB.prepare('DELETE FROM states WHERE id=? AND expires>? RETURNING id').bind(await hash(s),Date.now()).first();if(!a)return json({error:'Expired state'},400);const t=await discord('/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code:u.searchParams.get('code')||'',redirect_uri:cb})});if(!t.ok)return oauthExchangeError(t);const me=await discord('/users/@me',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!me.ok)return json({error:'Identity failed'},400);const v=await me.json(),sid=random();await e.DB.prepare('INSERT INTO sessions VALUES (?,?,?,?)').bind(await hash(sid),v.id,v.global_name||v.username,Date.now()+3600000).run();return redirect('/',[cookie('wx_session',sid,3600),cookie('wx_state','',0)])}
+if(p==='callback'&&r.method==='GET'){if(!e.CLIENT_ID||!e.CLIENT_SECRET||!e.DB)return json({error:'Discord login is not configured'},503);const s=u.searchParams.get('state');if(!s||s!==c.wx_state||!u.searchParams.get('code'))return json({error:'Invalid state'},400);const a=await e.DB.prepare('DELETE FROM states WHERE id=? AND expires>? RETURNING id').bind(await hash(s),Date.now()).first();if(!a)return json({error:'Expired state'},400);const t=await discord('/oauth2/token',{method:'POST',body:new URLSearchParams({client_id:e.CLIENT_ID,client_secret:e.CLIENT_SECRET,grant_type:'authorization_code',code:u.searchParams.get('code')||'',redirect_uri:cb})});if(!t.ok)return oauthExchangeError(t);const me=await discord('/users/@me',{headers:{Authorization:'Bearer '+(await t.json()).access_token}});if(!me.ok)return json({error:'Identity failed'},400);const v=await me.json(),sid=random();await e.DB.prepare('INSERT INTO sessions VALUES (?,?,?,?)').bind(await hash(sid),v.id,v.global_name||v.username,Date.now()+3600000).run();return redirect('/owner/releases',[cookie('wx_session',sid,3600),cookie('wx_state','',0)])}
 if(p==='sync'&&r.method==='POST'){const credential=await syncCredential(e);if(!credential||r.headers.get('Authorization')!=='Bearer '+credential)return json({error:'Unauthorized'},401);const raw=await r.text();if(raw.length>500000)return json({error:'Too large'},413);const data=JSON.parse(raw);await e.DB.prepare('INSERT INTO snapshot VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(JSON.stringify(data),Date.now()).run();return json({ok:true})}
 if(!c.wx_session)return json({error:'Sign in'},401);const sid=await hash(c.wx_session);const s=await e.DB.prepare('SELECT * FROM sessions WHERE id=? AND expires>?').bind(sid,Date.now()).first();if(!s)return json({error:'Sign in'},401);
 if(p==='desktop/files'||p.startsWith('desktop/files/'))return await installerAdmin(r,e,s.uid);
@@ -75,7 +76,8 @@ export default {
     const desktopSession = /^Bearer [a-f0-9]{64}$/.test(request.headers.get('Authorization') || '') && (path === '/api/me' || path === '/api/logout' || path.startsWith('/api/admin/'));
     if (desktopRoutes.has(path) || desktopCallback || desktopSession) return desktop(request, env);
     if (url.pathname.startsWith('/api/')) return handleApi(request, env);
-    return env.ASSETS.fetch(request);
+    if(path==='/owner/releases') return releaseConsole(request,env);
+    return new Response('Website suspended.',{status:404,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
   },
 };
 
