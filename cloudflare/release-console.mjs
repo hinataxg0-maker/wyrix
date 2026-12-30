@@ -24,11 +24,14 @@ const html=`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="
 <style>body{background:#10161e;color:#e2eaf2;font:15px system-ui;margin:0}main{max-width:780px;margin:48px auto;padding:24px}h1{font-size:27px}section{padding:24px;margin:20px 0;border:1px solid #34404e;border-radius:14px;background:#161e29}label{display:block;margin:14px 0 5px}input,textarea,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #465262;color:inherit;background:#111923;box-sizing:border-box}input,textarea{width:100%}button{cursor:pointer;margin:10px 8px 0 0}button.primary{background:#7dd4cb;color:#142627;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}progress{width:100%;margin:14px 0}.muted{color:#99adbc}li{padding:10px 0;overflow-wrap:anywhere}#status{white-space:pre-wrap;overflow-wrap:anywhere}</style>
 <main><h1>WYRIX · Releases privadas</h1><p class="muted">Acesso exclusivo do Owner. O portal público continua suspenso.</p>
 <section><h2>Versão em produção</h2><p id="current">Carregando...</p><button id="refresh">Atualizar</button></section>
-<section><h2>Preparar versão</h2><form id="form"><label for="version">Versão</label><input id="version" required pattern="[0-9]+[.][0-9]+[.][0-9]+" placeholder="0.8.2"><label for="file">Arquivo Windows (.exe ou .zip)</label><input id="file" type="file" accept=".exe,.zip" required><label for="notes">Notas (opcional)</label><textarea id="notes" maxlength="2000" rows="3"></textarea><button type="submit" id="upload" class="primary">Verificar e enviar</button></form><progress id="progress" value="0" max="1"></progress><p id="status" aria-live="polite">Nenhuma alteração efetuada.</p></section>
+<section><h2>Preparar versão</h2><form id="form"><label for="version">Versão</label><input id="version" required pattern="[0-9]+[.][0-9]+[.][0-9]+" placeholder="0.8.2"><label for="file">Arquivo Windows (.exe ou .zip), ou partes numeradas</label><input id="file" type="file" accept=".exe,.zip,.part" multiple><p id="parts" class="muted">Nenhum arquivo selecionado.</p><button type="button" id="reset">Limpar seleção</button><label for="notes">Notas (opcional)</label><textarea id="notes" maxlength="2000" rows="3"></textarea><button type="submit" id="upload" class="primary">Verificar e enviar</button></form><progress id="progress" value="0" max="1"></progress><p id="status" aria-live="polite">Nenhuma alteração efetuada.</p></section>
 <section><h2>Histórico de releases</h2><ul id="history"></ul></section><button id="logout">Sair</button></main>
 <script>
 const q=id=>document.getElementById(id),root='/api/desktop/releases';
-let config=null,busy=false;
+let config=null,busy=false,selected=new Map();
+q("file").onchange=()=>{if(busy)return;for(const f of q("file").files)selected.set(f.name,f);q("file").value="";q("parts").textContent=selected.size+" arquivo(s): "+[...selected.keys()].sort().join(", ");};
+q("reset").onclick=()=>{if(busy)return;selected.clear();q("file").value="";q("parts").textContent="Nenhum arquivo selecionado.";};
+function assembled(){const files=[...selected.values()].sort((a,b)=>a.name.localeCompare(b.name));if(files.length===1&&!files[0].name.endsWith(".part"))return files[0];if(!files.length)throw Error("Selecione o arquivo");const matches=files.map(f=>f.name.match(/^(.+[.](?:exe|zip))[.]([0-9]{3})-of-([0-9]{3})[.]part$/i));if(matches.some(m=>!m)||matches.some((m,i)=>m[1]!==matches[0][1]||Number(m[2])!==i+1||Number(m[3])!==files.length))throw Error("Partes ausentes, incorretas ou fora de ordem");return new File(files,matches[0][1]);}
 const say=t=>q('status').textContent=t;
 async function api(path,method='GET',body){
  const headers={};if(body instanceof Blob)headers['Content-Type']='application/octet-stream';else if(body!==undefined){headers['Content-Type']='application/json';body=JSON.stringify(body);}
@@ -44,7 +47,7 @@ async function refresh(){
  q('history').append(li);}
 }
 const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
-q('form').onsubmit=async e=>{e.preventDefault();if(busy||!config)return;let f=q('file').files[0],version=q('version').value.trim(),format=f?.name.toLowerCase().endsWith('.exe')?'exe':f?.name.toLowerCase().endsWith('.zip')?'zip':'';
+q('form').onsubmit=async e=>{e.preventDefault();if(busy||!config)return;let f;try{f=assembled();}catch(err){say(err.message);return;}let version=q('version').value.trim(),format=f?.name.toLowerCase().endsWith('.exe')?'exe':f?.name.toLowerCase().endsWith('.zip')?'zip':'';
  if(!format||f.size<64||f.size>config.maxSize){say('Arquivo inválido ou maior que o limite.');return;}
  busy=true;q('upload').disabled=true;try{
  let block=config.block,total=Math.ceil(f.size/block),hashes=[];q('progress').max=total;q('progress').value=0;

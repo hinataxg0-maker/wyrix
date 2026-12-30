@@ -35,3 +35,13 @@ test('verified exact product Owner can view the private release console; no role
  assert.equal((await worker.fetch(req('/owner/releases',{headers:{Cookie:'wx_session='+token}}),environment(owner))).status,403);
  }finally{globalThis.fetch=prior}
 });
+test('private release console reassembles numbered parts and rejects missing/duplicate sequence',async()=>{
+ const source=await (await import('node:fs/promises')).readFile(new URL('./release-console.mjs',import.meta.url),'utf8');
+ const fn=source.match(/function assembled\(\)\{[^\n]+\}/)[0];
+ const {runInNewContext}=await import('node:vm');
+ const {File}=await import('node:buffer');
+ const part=(n,t,data)=>new File([data],'WYRIX.exe.'+String(n).padStart(3,'0')+'-of-'+String(t).padStart(3,'0')+'.part');
+ const a=part(1,2,'first'),b=part(2,2,'second');
+ const make=files=>runInNewContext(fn+';assembled()', {File,selected:new Map(files.map(f=>[f.name,f]))});
+ assert.equal(await make([b,a]).text(),'firstsecond');assert.equal(make([a,b]).name,'WYRIX.exe');assert.throws(()=>make([a]),/Partes ausentes/);
+});
